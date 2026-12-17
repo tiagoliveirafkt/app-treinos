@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { upgradeToV2 } from './migrations.ts'
 import { nowIso } from './rows.ts'
 import { buildSeed } from './seed.ts'
 import type {
@@ -41,6 +42,12 @@ db.version(1).stores({
   settings: 'key, updatedAt',
 })
 
+// Fase 3b: bloco de core. Mesmos índices; a migração preenche os campos novos.
+db.version(2)
+  .stores({})
+  .upgrade((tx) => upgradeToV2(tx, nowIso()))
+
+// Só roda quando o banco nasce (já na versão mais nova; as migrações não rodam).
 db.on('populate', (tx) => {
   const seed = buildSeed(nowIso())
   tx.table('exercises').bulkAdd(seed.exercises)

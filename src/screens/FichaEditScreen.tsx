@@ -3,7 +3,8 @@ import { useParams } from 'react-router'
 import { useGoBack } from '../app/useGoBack.ts'
 import { ExercisePicker } from '../components/ExercisePicker.tsx'
 import { ExerciseSummary } from '../components/ExerciseSummary.tsx'
-import { BackHeader, Button, EmptyState, Field, IconButton, TextInput, Toggle } from '../components/ui.tsx'
+import { BackHeader, Button, Chip, EmptyState, Field, IconButton, TextInput, Toggle } from '../components/ui.tsx'
+import { CORE_CATEGORIES, DEMANDS } from '../db/catalog.ts'
 import { useExercises } from '../db/exercises.ts'
 import {
   addExerciseToTemplate,
@@ -14,9 +15,12 @@ import {
   setPlannedSets,
   setTemplateRotation,
   useTemplate,
+  updateTemplateCore,
   useTemplateItems,
 } from '../db/templates.ts'
-import type { WorkoutTemplate } from '../db/types.ts'
+import type { CoreCategory, Demand, WorkoutTemplate } from '../db/types.ts'
+
+const toggleIn = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item])
 
 const BACK = '/biblioteca/fichas'
 
@@ -92,6 +96,44 @@ function FichaEditor({ template }: { template: WorkoutTemplate }) {
               />
             </Field>
           )}
+        </section>
+
+        <section className="space-y-3 rounded-2xl bg-zinc-900 p-4">
+          <div>
+            <h2 className="font-medium">Core do dia</h2>
+            <p className="text-xs text-zinc-500">A sugestão de core prioriza estas categorias e completa com as outras.</p>
+          </div>
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-zinc-300">Foco</p>
+            <div className="flex flex-wrap gap-2">
+              {(Object.entries(CORE_CATEGORIES) as [CoreCategory, string][]).map(([key, label]) => (
+                <Chip
+                  key={key}
+                  selected={template.coreFocus.includes(key)}
+                  onClick={() => updateTemplateCore(template.id, { coreFocus: toggleIn(template.coreFocus, key) })}
+                >
+                  {label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-zinc-300">Evitar no core final</p>
+            <p className="mb-1.5 text-xs text-zinc-500">O que esta ficha já cansou. Exercícios de habilidade no início não são afetados.</p>
+            <div className="flex flex-wrap gap-2">
+              {(Object.entries(DEMANDS) as [Demand, string][]).map(([key, label]) => (
+                <Chip
+                  key={key}
+                  selected={template.coreAvoidDemands.includes(key)}
+                  onClick={() =>
+                    updateTemplateCore(template.id, { coreAvoidDemands: toggleIn(template.coreAvoidDemands, key) })
+                  }
+                >
+                  {label}
+                </Chip>
+              ))}
+            </div>
+          </div>
         </section>
 
         <section>

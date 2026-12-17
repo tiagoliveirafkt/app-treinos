@@ -4,6 +4,8 @@ import { useNow } from '../app/useNow.ts'
 import { BottomSheet, SheetAction } from '../components/BottomSheet.tsx'
 import { ExercisePicker } from '../components/ExercisePicker.tsx'
 import { BackHeader, Button, EmptyState, Field, IconButton, TextArea } from '../components/ui.tsx'
+import { BLOCKS, CORE_CATEGORIES, CORE_MUSCLE } from '../db/catalog.ts'
+import { addCoreExercise, addCoreSuggestion, moveToBlock, swapCoreSuggestion, useCoreLastDone } from '../db/core.ts'
 import { useExercises } from '../db/exercises.ts'
 import {
   addExerciseToSession,
@@ -17,8 +19,8 @@ import {
   type SessionDetail,
 } from '../db/sessions.ts'
 import { useTemplateItems } from '../db/templates.ts'
-import type { Exercise, SessionExercise } from '../db/types.ts'
-import { formatElapsed, formatTime } from '../domain/dates.ts'
+import type { Exercise, SessionBlock, SessionExercise } from '../db/types.ts'
+import { daysSince, formatDaysAgo, formatElapsed, formatTime } from '../domain/dates.ts'
 import { formatSet } from '../domain/sets.ts'
 
 export function SessionScreen() {
@@ -37,6 +39,18 @@ export function SessionScreen() {
 }
 
 type Status = 'done' | 'partial' | 'pending' | 'skipped'
+type PickerMode = 'add' | 'addCore' | { replace: SessionExercise }
+
+const BLOCK_ORDER: SessionBlock[] = ['skill', 'main', 'core_finisher']
+const isCore = (item: SessionExercise) => item.block !== 'main'
+
+/** Nome do grupo do finalizador pelo tamanho: biset, triset, circuito. */
+function supersetName(count: number): string | null {
+  if (count === 2) return 'biset'
+  if (count === 3) return 'triset'
+  if (count > 3) return 'circuito'
+  return null
+}
 
 function SessionView({ detail }: { detail: SessionDetail }) {
   const { session, items, setsByItem } = detail
@@ -44,8 +58,10 @@ function SessionView({ detail }: { detail: SessionDetail }) {
   const exercises = useExercises()
   const templateItems = useTemplateItems(session.templateId ?? undefined)
   const [menuFor, setMenuFor] = useState<SessionExercise | null>(null)
-  const [picker, setPicker] = useState<'add' | { replace: SessionExercise } | null>(null)
+  const [picker, setPicker] = useState<PickerMode | null>(null)
   const [finishing, setFinishing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const coreLastDone = useCoreLastDone(session)
 
   const exerciseById = useMemo(() => new Map((exercises ?? []).map((e) => [e.id, e])), [exercises])
   const plannedByExercise = useMemo(
@@ -63,12 +79,16 @@ function SessionView({ detail }: { detail: SessionDetail }) {
   }
   const totalSets = items.reduce((n, it) => n + workSets(it).length, 0)
   const selectedIds = useMemo(() => new Set(items.map((i) => i.exerciseId)), [items])
+  const coreExercises = useMemo(() => (exercises ?? []).filter((e) => e.primaryMuscle === CORE_MUSCLE), [exercises])
+  const hasCore = items.some(isCore)
+  const finished = session.finishedAt !== null
 
   async function togglePicked(exerciseId: string) {
-    if (picker === 'add') {
+    if (picker === 'add' || picker === 'addCore') {
       const existing = items.find((i) => i.exerciseId === exerciseId)
       if (existing) await removeSessionExercise(existing.id)
-      else await addExerciseToSession(session.id, exerciseId)
+      else if (picker === 'add') await addExerciseToSession(session.id, exerciseId)
+      else await addCoreExercise(session.id, exerciseById.get(exerciseId)!)
     } else if (picker) {
       await replaceSessionExercise(picker.replace.id, exerciseId)
       setPicker(null)
@@ -81,64 +101,112 @@ function SessionView({ detail }: { detail: SessionDetail }) {
     navigate('/', { replace: true })
   }
 
-  const finished = session.finishedAt !== null
+  async function suggestCore() {
+    const added = await addCoreSuggestion(session.id)
+    setNotice(added === 0 ? 'Nenhum exercício de core disponível hoje pelas regras. Adicione à mão.' : null)
+  }
+
+  function subtitle(item: SessionExercise, exercise: Exercise | undefined, status: Status): string {
+    const sets = setsByItem.get(item.id) ?? []
+    if (status === 'skipped') return 'pulado'
+    if (sets.length > 0) {
+      return exercise ? sets.filter((s) => !s.isWarmup).map((s) => formatSet(s, exercise)).join(' · ') || 'só aquecimento' : ''
+    }
+    if (isCore(item) && exercise) {
+      const last = coreLastDone?.get(exercise.id)
+      return [
+        exercise.coreCategory ? CORE_CATEGORIES[exercise.coreCategory] : null,
+        last ? `última vez ${formatDaysAgo(daysSince(last))}` : 'nunca feito',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
+    const planned = plannedByExercise.get(item.exerciseId)
+    return planned ? `${planned} séries planejadas` : 'sem séries'
+  }
 
   return (
     <>
       <BackHeader to="/" title={session.name} />
       <SessionClock startedAt={session.startedAt} finishedAt={session.finishedAt} totalSets={totalSets} />
 
-      {items.length === 0 ? (
-        <EmptyState>Nenhum exercício ainda. Adicione o primeiro.</EmptyState>
-      ) : (
-        <ol className="space-y-2">
-          {items.map((item) => {
-            const exercise = exerciseById.get(item.exerciseId)
-            const status = statusOf(item)
-            const sets = setsByItem.get(item.id) ?? []
-            const planned = plannedByExercise.get(item.exerciseId)
-            return (
-              <li key={item.id} className="flex items-stretch overflow-hidden rounded-2xl bg-zinc-900">
-                <Link
-                  to={`/treino/${session.id}/${item.id}`}
-                  className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 active:bg-zinc-800"
-                >
-                  <StatusIcon status={status} />
-                  <span className="min-w-0 flex-1">
-                    <span className={`block truncate font-medium ${status === 'skipped' ? 'text-zinc-500 line-through' : ''}`}>
-                      {exercise?.name ?? 'Exercício removido'}
-                    </span>
-                    <span className="block truncate text-sm text-zinc-500">
-                      {status === 'skipped'
-                        ? 'pulado'
-                        : sets.length === 0
-                          ? planned
-                            ? `${planned} séries planejadas`
-                            : 'sem séries'
-                          : exercise
-                            ? sets.filter((s) => !s.isWarmup).map((s) => formatSet(s, exercise)).join(' · ') || 'só aquecimento'
-                            : ''}
-                    </span>
-                  </span>
-                  {planned !== undefined && status !== 'skipped' && (
-                    <span className="shrink-0 text-sm tabular-nums text-zinc-400">
-                      {workSets(item).length}/{planned}
-                    </span>
-                  )}
-                </Link>
-                <IconButton label="Opções do exercício" onClick={() => setMenuFor(item)} className="h-auto w-12 rounded-none text-xl">
-                  ⋯
-                </IconButton>
-              </li>
-            )
-          })}
-        </ol>
+      {items.length === 0 && <EmptyState>Nenhum exercício ainda. Adicione o primeiro.</EmptyState>}
+
+      {BLOCK_ORDER.map((block) => {
+        const blockItems = items.filter((i) => i.block === block)
+        if (blockItems.length === 0) return null
+        const group = block === 'core_finisher' ? supersetName(blockItems.length) : null
+        return (
+          <section key={block} className="mb-4">
+            {hasCore && (
+              <h2 className="mb-2 flex items-baseline gap-2 px-1 text-sm font-semibold uppercase tracking-wide text-zinc-400">
+                {BLOCKS[block]}
+                {group && <span className="font-normal normal-case tracking-normal text-zinc-500">· {group}, em sequência</span>}
+              </h2>
+            )}
+            <ol className={`space-y-2 ${group ? 'border-l-2 border-emerald-700/60 pl-2' : ''}`}>
+              {blockItems.map((item) => {
+                const exercise = exerciseById.get(item.exerciseId)
+                const status = statusOf(item)
+                const planned = plannedByExercise.get(item.exerciseId)
+                return (
+                  <li key={item.id} className="flex items-stretch overflow-hidden rounded-2xl bg-zinc-900">
+                    <Link
+                      to={`/treino/${session.id}/${item.id}`}
+                      className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 active:bg-zinc-800"
+                    >
+                      <StatusIcon status={status} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className={`truncate font-medium ${status === 'skipped' ? 'text-zinc-500 line-through' : ''}`}>
+                            {exercise?.name ?? 'Exercício removido'}
+                          </span>
+                          {item.suggested && (
+                            <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                              sugerido
+                            </span>
+                          )}
+                        </span>
+                        <span className="block truncate text-sm text-zinc-500">{subtitle(item, exercise, status)}</span>
+                      </span>
+                      {planned !== undefined && status !== 'skipped' && !isCore(item) && (
+                        <span className="shrink-0 text-sm tabular-nums text-zinc-400">
+                          {workSets(item).length}/{planned}
+                        </span>
+                      )}
+                    </Link>
+                    <IconButton label="Opções do exercício" onClick={() => setMenuFor(item)} className="h-auto w-12 rounded-none text-xl">
+                      ⋯
+                    </IconButton>
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
+        )
+      })}
+
+      {!finished && !hasCore && (
+        <div className="mb-4 rounded-2xl border border-dashed border-zinc-700 p-4">
+          <p className="font-medium">Core do dia</p>
+          <p className="mb-3 text-sm text-zinc-500">
+            2 ou 3 exercícios escolhidos pelo foco da ficha, sem repetir o treino anterior.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" onClick={suggestCore}>
+              Sugerir core
+            </Button>
+            <Button onClick={() => setPicker('addCore')}>Escolher</Button>
+          </div>
+          {notice && <p className="mt-2 text-sm text-amber-300">{notice}</p>}
+        </div>
       )}
 
       <div className="mt-4 space-y-3">
-        <Button className="w-full" onClick={() => setPicker('add')}>
-          + Adicionar exercício
-        </Button>
+        <div className={`grid gap-2 ${hasCore ? 'grid-cols-2' : ''}`}>
+          <Button onClick={() => setPicker('add')}>+ Exercício</Button>
+          {hasCore && <Button onClick={() => setPicker('addCore')}>+ Core</Button>}
+        </div>
         {!finished && (
           <Button variant="primary" className="min-h-14 w-full text-lg" onClick={() => setFinishing(true)}>
             Finalizar treino
@@ -153,22 +221,22 @@ function SessionView({ detail }: { detail: SessionDetail }) {
         <ExerciseMenu
           item={menuFor}
           exercise={exerciseById.get(menuFor.exerciseId)}
-          index={items.findIndex((i) => i.id === menuFor.id)}
-          count={items.length}
+          blockItems={items.filter((i) => i.block === menuFor.block)}
           hasSets={(setsByItem.get(menuFor.id) ?? []).length > 0}
           onReplace={() => setPicker({ replace: menuFor })}
+          onNoAlternative={() => setNotice('Não há outra sugestão de core para hoje.')}
           onClose={() => setMenuFor(null)}
         />
       )}
 
       {picker && (
         <ExercisePicker
-          exercises={exercises ?? []}
-          selectedIds={picker === 'add' ? selectedIds : new Set([picker.replace.exerciseId])}
+          exercises={picker === 'addCore' || (typeof picker === 'object' && isCore(picker.replace)) ? coreExercises : (exercises ?? [])}
+          selectedIds={typeof picker === 'object' ? new Set([picker.replace.exerciseId]) : selectedIds}
           onToggle={togglePicked}
           onClose={() => setPicker(null)}
-          title={picker === 'add' ? 'Adicionar exercícios' : 'Trocar exercício'}
-          doneLabel={picker === 'add' ? 'Concluir' : 'Cancelar'}
+          title={picker === 'add' ? 'Adicionar exercícios' : picker === 'addCore' ? 'Adicionar ao core' : 'Trocar exercício'}
+          doneLabel={typeof picker === 'object' ? 'Cancelar' : 'Concluir'}
           location={session.location}
         />
       )}
@@ -229,20 +297,22 @@ function StatusIcon({ status }: { status: Status }) {
 function ExerciseMenu({
   item,
   exercise,
-  index,
-  count,
+  blockItems,
   hasSets,
   onReplace,
+  onNoAlternative,
   onClose,
 }: {
   item: SessionExercise
   exercise: Exercise | undefined
-  index: number
-  count: number
+  blockItems: SessionExercise[]
   hasSets: boolean
   onReplace: () => void
+  onNoAlternative: () => void
   onClose: () => void
 }) {
+  const index = blockItems.findIndex((i) => i.id === item.id)
+  const count = blockItems.length
   const run = (action: () => unknown) => async () => {
     await action()
     onClose()
@@ -258,9 +328,24 @@ function ExerciseMenu({
       <SheetAction onClick={run(() => updateSessionExercise(item.id, { skipped: !item.skipped }))}>
         {item.skipped ? '↺ Desfazer pulo' : '⤼ Pular hoje'}
       </SheetAction>
+      {isCore(item) && (
+        <SheetAction
+          disabled={hasSets}
+          onClick={run(async () => {
+            if (!(await swapCoreSuggestion(item.id))) onNoAlternative()
+          })}
+        >
+          ⟳ Outra sugestão de core
+        </SheetAction>
+      )}
       <SheetAction disabled={hasSets} onClick={run(onReplace)}>
         ⇄ Trocar por outro exercício
       </SheetAction>
+      {BLOCK_ORDER.filter((b) => b !== item.block).map((b) => (
+        <SheetAction key={b} onClick={run(() => moveToBlock(item.id, b))}>
+          ↕ Mover para {BLOCKS[b].toLowerCase()}
+        </SheetAction>
+      ))}
       <SheetAction danger disabled={hasSets} onClick={run(() => removeSessionExercise(item.id))}>
         × Remover do treino
       </SheetAction>

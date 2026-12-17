@@ -15,9 +15,17 @@ import type { TemplateExercise, WorkoutTemplate } from './types.ts'
 // ---------- Fichas ----------
 
 export async function createTemplate(name: string): Promise<string> {
-  const row = newRow({ name: name.trim(), rotationOrder: null, rotationGroup: null })
+  const row = newRow({ name: name.trim(), rotationOrder: null, rotationGroup: null, coreFocus: [], coreAvoidDemands: [] })
   await db.templates.add(row)
   return row.id
+}
+
+/** Foco do core do dia e exigências a evitar no finalizador. */
+export async function updateTemplateCore(
+  id: string,
+  changes: Partial<Pick<WorkoutTemplate, 'coreFocus' | 'coreAvoidDemands'>>,
+): Promise<void> {
+  await db.templates.update(id, { ...changes, updatedAt: nowIso() })
 }
 
 export async function renameTemplate(id: string, name: string): Promise<void> {

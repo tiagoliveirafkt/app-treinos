@@ -4,28 +4,15 @@ import type { SetValues } from '../domain/sets.ts'
 import { db } from './db.ts'
 import { isAlive, newRow, nowIso } from './rows.ts'
 import { templateItems } from './templates.ts'
-import type { Location, Session, SessionExercise, SessionExerciseData, SetEntry } from './types.ts'
-
-const newSessionExercise = (sessionId: string, exerciseId: string, order: number, now: string) =>
-  newRow<SessionExerciseData>(
-    {
-      sessionId,
-      exerciseId,
-      order,
-      skipped: false,
-      effort: null,
-      increaseNext: false,
-      note: null,
-      machineSetting: null,
-    },
-    now,
-  )
+import { addCoreSuggestion } from './core.ts'
+import { newSessionExercise, sortSessionItems } from './sessionRows.ts'
+import type { Location, Session, SessionBlock, SessionExercise, SetEntry } from './types.ts'
 
 // ---------- Sessão ----------
 
-/** Começa um treino a partir da ficha, copiando o nome e a lista de exercícios. */
+/** Começa um treino a partir da ficha, copiando o nome e a lista de exercícios, e sugere o core do dia. */
 export async function startSessionFromTemplate(templateId: string, location: Location = 'gym'): Promise<string> {
-  return db.transaction('rw', [db.sessions, db.sessionExercises, db.templates, db.templateExercises], async () => {
+  const id = await db.transaction('rw', [db.sessions, db.sessionExercises, db.templates, db.templateExercises], async () => {
     const template = await db.templates.get(templateId)
     if (!template || !isAlive(template)) throw new Error('Ficha não encontrada')
     const items = await templateItems(templateId)
@@ -38,9 +25,11 @@ export async function startSessionFromTemplate(templateId: string, location: Loc
     await db.sessionExercises.bulkAdd(items.map((it, i) => newSessionExercise(session.id, it.exerciseId, i, now)))
     return session.id
   })
+  await addCoreSuggestion(id)
+  return id
 }
 
-/** Treino sem ficha, para fora da academia. */
+/** Treino sem ficha, para fora da academia. Também recebe o core do dia. */
 export async function startFreeSession(name: string, location: Location): Promise<string> {
   const now = nowIso()
   const session = newRow(
@@ -48,6 +37,7 @@ export async function startFreeSession(name: string, location: Location): Promis
     now,
   )
   await db.sessions.add(session)
+  await addCoreSuggestion(session.id)
   return session.id
 }
 
@@ -71,8 +61,7 @@ export async function discardSession(id: string): Promise<void> {
 // ---------- Exercícios da sessão ----------
 
 async function sessionItems(sessionId: string): Promise<SessionExercise[]> {
-  const items = await db.sessionExercises.where('sessionId').equals(sessionId).filter(isAlive).toArray()
-  return items.sort((a, b) => a.order - b.order)
+  return sortSessionItems(await db.sessionExercises.where('sessionId').equals(sessionId).filter(isAlive).toArray())
 }
 
 async function setsOf(sessionExerciseId: string): Promise<SetEntry[]> {
@@ -90,10 +79,14 @@ async function renumber<T extends { id: string; order: number }>(
   }
 }
 
-export async function addExerciseToSession(sessionId: string, exerciseId: string): Promise<string> {
+export async function addExerciseToSession(
+  sessionId: string,
+  exerciseId: string,
+  block: SessionBlock = 'main',
+): Promise<string> {
   return db.transaction('rw', db.sessionExercises, async () => {
     const items = await sessionItems(sessionId)
-    const row = newSessionExercise(sessionId, exerciseId, items.length, nowIso())
+    const row = newSessionExercise(sessionId, exerciseId, items.length, nowIso(), { block })
     await db.sessionExercises.add(row)
     return row.id
   })
@@ -118,7 +111,8 @@ export async function moveSessionExercise(id: string, direction: -1 | 1): Promis
     const items = await sessionItems(item.sessionId)
     const from = items.findIndex((i) => i.id === id)
     const to = from + direction
-    if (from < 0 || to < 0 || to >= items.length) return
+    // Só troca de lugar dentro do mesmo bloco.
+    if (from < 0 || to < 0 || to >= items.length || items[to].block !== item.block) return
     ;[items[from], items[to]] = [items[to], items[from]]
     await renumber(db.sessionExercises, items)
   })

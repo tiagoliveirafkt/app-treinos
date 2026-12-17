@@ -47,6 +47,7 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - `reps` null em `load_reps` significa `defaultReps` (12).
 - `SetEntry.loggedAt` guarda o horário exato em que a série foi salva (usado para duração, ritmo e, no futuro, descanso automático).
 - Data de nascimento fica em settings; idade é calculada.
+- Bloco de core (fase 3b): `Exercise` tem `coreCategory`, `demands`, `isSkill`, `minDaysBetween`, `maxPerWeek`; `WorkoutTemplate` tem `coreFocus` e `coreAvoidDemands`; `SessionExercise` tem `block` (`skill` | `main` | `core_finisher`), `supersetGroup` e `suggested`.
 
 ## Regras de negócio que não são óbvias
 
@@ -61,6 +62,9 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - **Sugestão de meta:** se `increaseNext`, ou se todas as séries atingiram as reps com esforço fácil: +2,5 kg; em reps +1, em tempo +5 s.
 - **Sequência** nunca zera o histórico: mostra a atual e a recorde.
 - **Grupo muscular:** músculos secundários contam 0,5 série.
+- **Core do dia** (`domain/coreSuggestion.ts`, regras da seção "Bloco de core" da spec): candidatos são exercícios com grupo principal `core` possíveis no local; saem os do treino anterior (qualquer ficha) e os que ferem `minDaysBetween`/`maxPerWeek`; no finalizador saem os que exigem algo de `coreAvoidDemands` da ficha. Habilidade (`isSkill`) vai para o início: até `maxSkill` vagas, desde que o finalizador fique com pelo menos 2, preferindo a que está no foco ou usa o que a ficha treina (L-sit no Peito). O finalizador começa pelo `coreFocus`, completa com outras categorias alternando, até `targetCount`, e forma um biset/triset (`supersetGroup` 1).
+- **As regras do core ficam em dados, nunca em código:** categoria, exigências e intervalos no exercício; foco e "evitar" na ficha; quantidades (`targetCount`, `maxSkill`) em `settings` (`coreRules`, editável no Perfil). Nada de nome de exercício no código da sugestão.
+- O core é sugerido ao iniciar qualquer treino (ficha ou livre), marcado `suggested`, e é editável: outra sugestão, trocar, remover, adicionar, mover de bloco. Sessão sem core mostra o cartão "Core do dia". Subir/descer não atravessa blocos; a lista da sessão é ordenada por bloco e depois `order`.
 - **Cronômetros** calculam o tempo pelo horário de início (não por contagem de ticks), para ficarem certos depois de a tela bloquear.
 
 ## Estrutura do código
@@ -70,8 +74,8 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 | `src/app/` | Rotas, layout com a barra de abas e hooks de app (`useGoBack`, `useNow`, `useAutosave`) |
 | `src/screens/` | Uma tela por arquivo |
 | `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…), além de `BottomSheet`, `NumberStepper` e `ExercisePicker` |
-| `src/db/` | Dexie (`db.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais (`catalog.ts`), dados iniciais (`seed.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`, `sessions.ts`) |
-| `src/domain/` | Regras puras sem banco nem React (rotação e próximo treino, séries e pré-preenchimento, último registro, datas, filtros, números), cada uma com `.test.ts` ao lado |
+| `src/db/` | Dexie (`db.ts`), migrações (`migrations.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais/categorias de core (`catalog.ts`), dados iniciais (`seed.ts`), preferências (`settings.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`, `sessions.ts`, `core.ts`) |
+| `src/domain/` | Regras puras sem banco nem React (rotação e próximo treino, séries e pré-preenchimento, último registro, sugestão de core, datas, filtros, números), cada uma com `.test.ts` ao lado |
 | `src/metrics/` | Indicadores (fase 5), funções puras testadas |
 
 ## Convenções
@@ -86,9 +90,9 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - Telas nunca escrevem direto no `db`: usam as funções de `src/db/<assunto>.ts`, que preenchem `id`, `createdAt`, `updatedAt` (via `newRow` e `nowIso` de `rows.ts`) e só atualizam linhas que mudaram.
 - Toda escrita atualiza `updatedAt`; exclusão é `deletedAt` preenchido. Leituras filtram com `isAlive`.
 - Leitura reativa com `useLiveQuery` (retorna `undefined` enquanto carrega: tratar como "carregando", não como vazio).
-- Mudança de esquema = nova `db.version(n)` com upgrade; nunca editar uma versão já publicada.
-- Grupos musculares, equipamentos e locais são guardados como chave (`'triceps'`, `'barra_fixa'`, `'gym'`); o rótulo vem de `catalog.ts`.
-- Os dados iniciais (37 exercícios comuns e as 5 fichas da rotação, sem exercícios) entram só quando o banco é criado (`db.on('populate')`).
+- Mudança de esquema = nova `db.version(n)` com `.upgrade()` em `migrations.ts` que preenche os campos novos com padrão, marca `updatedAt` e nunca apaga nada; nunca editar uma versão já publicada. Atualizar também `seed.ts` (o `populate` cria o banco já na versão mais nova) e cobrir a migração com teste (abrir um banco antigo de verdade). Versão atual: 2.
+- Grupos musculares, equipamentos e locais são guardados como chave (`'triceps'`, `'barra_fixa'`, `'gym'`); o rótulo vem de `catalog.ts`. O grupo de abdômen é `core` (era `abdomen` na versão 1).
+- Os dados iniciais (32 exercícios comuns, 18 de core da spec com categoria e exigências, e as 5 fichas da rotação com foco de core, sem exercícios) entram só quando o banco é criado (`db.on('populate')`). Em banco existente, a migração da versão 2 acrescenta o core e junta com exercícios de mesmo nome (ou nome antigo, via `aliases`).
 - Números digitados aceitam vírgula: usar `parseDecimal`/`formatDecimal` de `domain/numbers.ts`.
 - Exercícios não são excluídos, só arquivados (o histórico aponta para eles). Fichas podem ser excluídas (lógico).
 
@@ -105,6 +109,7 @@ Implementar uma fase por vez e testar no celular ao fim de cada uma.
 1. **Base do projeto** ✅ Vite + React + TS + Tailwind, PWA instalável offline, cinco abas (Hoje, Evolução, Histórico, Biblioteca, Perfil), configuração de deploy na Vercel.
 2. **Dados locais** ✅ esquema Dexie das sete entidades, biblioteca de exercícios (criar, editar, filtrar), fichas e ordem da rotação.
 3. **Registro do treino** ✅ tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre.
+3b. **Bloco de core** ✅ campos novos (esquema versão 2 com migração), exercícios de core com categoria e exigências, foco de core por ficha, core do dia sugerido e editável na sessão (habilidade no início, biset/triset no fim).
 4. **Cronômetros:** descanso manual com alvo e aviso, séries por tempo.
 5. **Indicadores:** `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.
 6. **Perfil e corpo:** medições, IMC, força relativa, exportar dados em JSON.

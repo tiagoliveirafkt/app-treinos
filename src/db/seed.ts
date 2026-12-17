@@ -6,6 +6,7 @@ type SeedExercise = Pick<ExerciseData, 'name' | 'primaryMuscle' | 'equipment'> &
 
 const GYM: Location[] = ['gym']
 const ANYWHERE: Location[] = ['gym', 'home', 'outdoor']
+const OUTDOOR_GYM: Location[] = ['gym', 'outdoor']
 
 /** Biblioteca inicial: exercícios comuns da rotação; o usuário edita ou arquiva. */
 const EXERCISES: SeedExercise[] = [
@@ -47,20 +48,47 @@ const EXERCISES: SeedExercise[] = [
   { name: 'Elevação pélvica', primaryMuscle: 'gluteo', secondaryMuscles: ['posterior'], equipment: 'barra' },
   { name: 'Cadeira adutora', primaryMuscle: 'adutores', equipment: 'maquina' },
   { name: 'Panturrilha em pé', primaryMuscle: 'panturrilha', equipment: 'maquina' },
-  // Abdômen e calistenia
-  { name: 'Prancha', primaryMuscle: 'abdomen', equipment: 'nenhum', measureType: 'time', usesBodyweight: true, locations: ANYWHERE },
-  { name: 'L-sit', primaryMuscle: 'abdomen', secondaryMuscles: ['triceps'], equipment: 'paralelas', measureType: 'time', usesBodyweight: true, locations: ANYWHERE },
-  { name: 'Dragon flag', primaryMuscle: 'abdomen', equipment: 'banco', measureType: 'reps', usesBodyweight: true, locations: ['gym', 'home'] },
-  { name: 'Elevação de pernas na barra', primaryMuscle: 'abdomen', equipment: 'barra_fixa', measureType: 'reps', usesBodyweight: true, locations: ['gym', 'outdoor'] },
-  { name: 'Front lever tuck', primaryMuscle: 'costas', secondaryMuscles: ['abdomen'], equipment: 'barra_fixa', measureType: 'time', usesBodyweight: true, locations: ['gym', 'outdoor'] },
 ]
 
-const TEMPLATES: Pick<WorkoutTemplate, 'name' | 'rotationOrder' | 'rotationGroup'>[] = [
-  { name: 'Peito e tríceps', rotationOrder: 1, rotationGroup: null },
-  { name: 'Ombro', rotationOrder: 2, rotationGroup: null },
-  { name: 'Costas e bíceps', rotationOrder: 3, rotationGroup: null },
-  { name: 'Perna A', rotationOrder: 4, rotationGroup: 'perna' },
-  { name: 'Perna B', rotationOrder: 4, rotationGroup: 'perna' },
+/**
+ * Exercícios de core da especificação (Bloco de core), com categoria e exigências.
+ * `aliases` são nomes antigos do mesmo exercício: na migração do banco, um exercício
+ * já existente com um desses nomes recebe os campos de core em vez de ser duplicado.
+ */
+export const CORE_EXERCISES: (SeedExercise & { aliases?: string[] })[] = [
+  // Isometria e anti-extensão
+  { name: 'Tuck front lever (hold)', aliases: ['Front lever tuck'], primaryMuscle: 'core', secondaryMuscles: ['costas'], equipment: 'barra_fixa', measureType: 'time', usesBodyweight: true, locations: OUTDOOR_GYM, coreCategory: 'isometric', demands: ['grip', 'shoulders'], isSkill: true, techniqueNote: 'Rumo ao front lever: ombros deprimidos, braços estendidos' },
+  { name: 'Tuck front lever (negativas)', primaryMuscle: 'core', secondaryMuscles: ['costas'], equipment: 'barra_fixa', measureType: 'reps', defaultReps: 5, usesBodyweight: true, locations: OUTDOOR_GYM, coreCategory: 'isometric', demands: ['grip', 'shoulders'], isSkill: true },
+  { name: 'L na barra', primaryMuscle: 'core', equipment: 'barra_fixa', measureType: 'time', usesBodyweight: true, locations: OUTDOOR_GYM, coreCategory: 'isometric', demands: ['grip', 'shoulders'], isSkill: true },
+  { name: 'L-sit', primaryMuscle: 'core', secondaryMuscles: ['triceps'], equipment: 'paralelas', measureType: 'time', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'isometric', demands: ['triceps'], isSkill: true },
+  { name: 'Canoinha (hollow hold)', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'time', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'isometric' },
+  { name: 'Prancha RKC', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'time', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'isometric' },
+  { name: 'Prancha padrão', aliases: ['Prancha'], primaryMuscle: 'core', equipment: 'nenhum', measureType: 'time', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'isometric' },
+  // Alavanca longa e excêntricos
+  { name: 'Dragon flag', primaryMuscle: 'core', equipment: 'banco', measureType: 'reps', defaultReps: 5, usesBodyweight: true, locations: ['gym', 'home'], coreCategory: 'long_lever', demands: ['hip_flexors'], minDaysBetween: 2, maxPerWeek: 2, techniqueNote: 'Muito pesado: no máximo 2 vezes por semana' },
+  { name: 'Leg raises no banco romano', primaryMuscle: 'core', equipment: 'banco_romano', measureType: 'reps', usesBodyweight: true, locations: GYM, coreCategory: 'long_lever', demands: ['hip_flexors', 'grip'] },
+  { name: 'Elevação de pernas na barra', primaryMuscle: 'core', equipment: 'barra_fixa', measureType: 'reps', usesBodyweight: true, locations: OUTDOOR_GYM, coreCategory: 'long_lever', demands: ['hip_flexors', 'grip'] },
+  { name: 'Tesoura (flutter kicks)', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'time', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'long_lever', demands: ['hip_flexors'] },
+  { name: 'Estrela', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'reps', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'long_lever', demands: ['hip_flexors'] },
+  // Oblíquos e rotação
+  { name: 'Mão no tornozelo (toes to toes)', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'reps', defaultReps: 20, usesBodyweight: true, locations: ANYWHERE, coreCategory: 'obliques' },
+  { name: 'Rotação com peso (russian twist)', primaryMuscle: 'core', equipment: 'halter', measureType: 'load_reps', defaultReps: 20, locations: ['gym', 'home'], coreCategory: 'obliques' },
+  // Clássicos e sobrecarga
+  { name: 'Abdominal na máquina deitado (Gym80 3034)', primaryMuscle: 'core', equipment: 'maquina', measureType: 'load_reps', locations: GYM, coreCategory: 'classic' },
+  { name: 'Abdômen infra (elevação de quadril)', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'reps', usesBodyweight: true, locations: ANYWHERE, coreCategory: 'classic' },
+  { name: 'Curtinho', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'reps', defaultReps: 20, usesBodyweight: true, locations: ANYWHERE, coreCategory: 'classic' },
+  { name: 'Abdominal normal', primaryMuscle: 'core', equipment: 'nenhum', measureType: 'reps', defaultReps: 20, usesBodyweight: true, locations: ANYWHERE, coreCategory: 'classic' },
+]
+
+type SeedTemplate = Pick<WorkoutTemplate, 'name' | 'rotationOrder' | 'rotationGroup' | 'coreFocus' | 'coreAvoidDemands'>
+
+/** Fichas da rotação com o foco de core da especificação (Foco por ficha). */
+export const TEMPLATES: SeedTemplate[] = [
+  { name: 'Peito e tríceps', rotationOrder: 1, rotationGroup: null, coreFocus: ['obliques'], coreAvoidDemands: ['triceps'] },
+  { name: 'Ombro', rotationOrder: 2, rotationGroup: null, coreFocus: ['long_lever'], coreAvoidDemands: ['shoulders'] },
+  { name: 'Costas e bíceps', rotationOrder: 3, rotationGroup: null, coreFocus: ['classic', 'isometric'], coreAvoidDemands: ['grip'] },
+  { name: 'Perna A', rotationOrder: 4, rotationGroup: 'perna', coreFocus: ['long_lever', 'isometric'], coreAvoidDemands: [] },
+  { name: 'Perna B', rotationOrder: 4, rotationGroup: 'perna', coreFocus: ['classic', 'isometric'], coreAvoidDemands: [] },
 ]
 
 export function exerciseDefaults(): ExerciseData {
@@ -77,14 +105,28 @@ export function exerciseDefaults(): ExerciseData {
     techniqueNote: null,
     machineSetting: null,
     restTargetSec: null,
+    coreCategory: null,
+    demands: [],
+    isSkill: false,
+    minDaysBetween: null,
+    maxPerWeek: null,
     archived: false,
   }
+}
+
+/** Exercício de core completo (sem `aliases`), pronto para gravar. */
+export function coreExerciseData(seed: (typeof CORE_EXERCISES)[number]): ExerciseData {
+  const { aliases: _aliases, ...data } = seed
+  return { ...exerciseDefaults(), ...data }
 }
 
 /** Dados criados uma única vez, quando o banco local nasce. */
 export function buildSeed(now: string): { exercises: Exercise[]; templates: WorkoutTemplate[] } {
   return {
-    exercises: EXERCISES.map((e) => newRow({ ...exerciseDefaults(), ...e }, now)),
+    exercises: [
+      ...EXERCISES.map((e) => newRow({ ...exerciseDefaults(), ...e }, now)),
+      ...CORE_EXERCISES.map((e) => newRow(coreExerciseData(e), now)),
+    ],
     templates: TEMPLATES.map((t) => newRow(t, now)),
   }
 }

@@ -2,10 +2,10 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { useGoBack } from '../app/useGoBack.ts'
 import { BackHeader, Button, Chip, EmptyState, Field, Segmented, Select, TextArea, TextInput, Toggle } from '../components/ui.tsx'
-import { EQUIPMENT, LOCATIONS, MEASURE_TYPES, MUSCLES } from '../db/catalog.ts'
+import { CORE_CATEGORIES, CORE_MUSCLE, DEMANDS, EQUIPMENT, LOCATIONS, MEASURE_TYPES, MUSCLES } from '../db/catalog.ts'
 import { createExercise, setExerciseArchived, updateExercise, useExercise } from '../db/exercises.ts'
 import { exerciseDefaults } from '../db/seed.ts'
-import type { Exercise, ExerciseData, Location, MeasureType } from '../db/types.ts'
+import type { CoreCategory, Demand, Exercise, ExerciseData, Location, MeasureType } from '../db/types.ts'
 import { formatDecimal, parseDecimal } from '../domain/numbers.ts'
 
 const BACK = '/biblioteca'
@@ -30,10 +30,20 @@ export function ExerciseFormScreen() {
 }
 
 /** Campos numéricos ficam como texto enquanto o usuário digita ("2," é válido no meio). */
-interface Draft extends Omit<ExerciseData, 'defaultReps' | 'barWeightKg' | 'restTargetSec'> {
+type NumericField = 'defaultReps' | 'barWeightKg' | 'restTargetSec' | 'minDaysBetween' | 'maxPerWeek'
+interface Draft extends Omit<ExerciseData, NumericField> {
   defaultReps: string
   barWeightKg: string
   restTargetSec: string
+  minDaysBetween: string
+  maxPerWeek: string
+}
+
+const intText = (n: number | null) => (n === null ? '' : String(n))
+/** Inteiro positivo ou null. */
+const positiveInt = (text: string) => {
+  const n = parseDecimal(text)
+  return n && n > 0 ? Math.round(n) : null
 }
 
 function toDraft(data: ExerciseData): Draft {
@@ -41,20 +51,27 @@ function toDraft(data: ExerciseData): Draft {
     ...data,
     defaultReps: String(data.defaultReps),
     barWeightKg: formatDecimal(data.barWeightKg),
-    restTargetSec: data.restTargetSec === null ? '' : String(data.restTargetSec),
+    restTargetSec: intText(data.restTargetSec),
+    minDaysBetween: intText(data.minDaysBetween),
+    maxPerWeek: intText(data.maxPerWeek),
   }
 }
 
 function fromDraft(d: Draft): ExerciseData {
-  const reps = parseDecimal(d.defaultReps)
-  const rest = parseDecimal(d.restTargetSec)
   const bar = parseDecimal(d.barWeightKg)
+  const isCore = d.primaryMuscle === CORE_MUSCLE
   return {
     ...d,
     name: d.name.trim(),
-    defaultReps: reps && reps > 0 ? Math.round(reps) : 12,
+    defaultReps: positiveInt(d.defaultReps) ?? 12,
     barWeightKg: d.measureType === 'load_reps' && bar && bar > 0 ? bar : null,
-    restTargetSec: rest && rest > 0 ? Math.round(rest) : null,
+    restTargetSec: positiveInt(d.restTargetSec),
+    // Campos do bloco de core só valem para exercícios de core.
+    coreCategory: isCore ? d.coreCategory : null,
+    demands: isCore ? d.demands : [],
+    isSkill: isCore && d.isSkill,
+    minDaysBetween: isCore ? positiveInt(d.minDaysBetween) : null,
+    maxPerWeek: isCore ? positiveInt(d.maxPerWeek) : null,
     techniqueNote: d.techniqueNote?.trim() || null,
     machineSetting: d.machineSetting?.trim() || null,
   }
@@ -145,6 +162,58 @@ function ExerciseForm({ exercise }: { exercise?: Exercise }) {
               ))}
           </div>
         </fieldset>
+
+        {draft.primaryMuscle === CORE_MUSCLE && (
+          <fieldset className="space-y-4 rounded-2xl bg-zinc-900 p-4">
+            <legend className="sr-only">Core do dia</legend>
+            <div>
+              <p className="font-medium">Core do dia</p>
+              <p className="text-xs text-zinc-500">Usado para sugerir o core de cada treino.</p>
+            </div>
+            <Field label="Categoria">
+              <Select
+                value={draft.coreCategory}
+                onChange={(c) => set({ coreCategory: c as CoreCategory | null })}
+                options={CORE_CATEGORIES}
+                placeholder="Sem categoria"
+              />
+            </Field>
+            <div>
+              <p className="mb-1.5 text-sm font-medium text-zinc-300">Exige também</p>
+              <div className="flex flex-wrap gap-2">
+                {(Object.entries(DEMANDS) as [Demand, string][]).map(([key, label]) => (
+                  <Chip key={key} selected={draft.demands.includes(key)} onClick={() => set({ demands: toggleIn(draft.demands, key) })}>
+                    {label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <Toggle
+              checked={draft.isSkill}
+              onChange={(isSkill) => set({ isSkill })}
+              label="Habilidade"
+              description="Vai para o início do treino, com o corpo descansado."
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Dias entre usos">
+                <TextInput
+                  inputMode="numeric"
+                  placeholder="Livre"
+                  value={draft.minDaysBetween}
+                  onChange={(e) => set({ minDaysBetween: e.target.value })}
+                />
+              </Field>
+              <Field label="Máximo por semana">
+                <TextInput
+                  inputMode="numeric"
+                  placeholder="Livre"
+                  value={draft.maxPerWeek}
+                  onChange={(e) => set({ maxPerWeek: e.target.value })}
+                />
+              </Field>
+            </div>
+          </fieldset>
+        )}
 
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium text-zinc-300">Onde dá para fazer</legend>

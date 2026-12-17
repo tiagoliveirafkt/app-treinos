@@ -1,4 +1,4 @@
-import type { Location, MeasureType } from './types.ts'
+import type { CoreCategory, Demand, Location, MeasureType, SessionBlock } from './types.ts'
 
 /** Grupos musculares: a chave é guardada no banco, o rótulo aparece na tela. */
 export const MUSCLES: Record<string, string> = {
@@ -9,7 +9,7 @@ export const MUSCLES: Record<string, string> = {
   triceps: 'Tríceps',
   antebraco: 'Antebraço',
   trapezio: 'Trapézio',
-  abdomen: 'Abdômen',
+  core: 'Core (abdômen)',
   lombar: 'Lombar',
   quadriceps: 'Quadríceps',
   posterior: 'Posterior de coxa',
@@ -29,6 +29,7 @@ export const EQUIPMENT: Record<string, string> = {
   paralelas: 'Paralelas',
   argolas: 'Argolas',
   banco: 'Banco',
+  banco_romano: 'Banco romano',
   nenhum: 'Nenhum',
 }
 
@@ -43,6 +44,29 @@ export const MEASURE_TYPES: Record<MeasureType, string> = {
   reps: 'Reps',
   time: 'Tempo',
 }
+
+export const CORE_CATEGORIES: Record<CoreCategory, string> = {
+  isometric: 'Isometria e anti-extensão',
+  long_lever: 'Alavanca longa e excêntricos',
+  obliques: 'Oblíquos e rotação',
+  classic: 'Clássicos e sobrecarga',
+}
+
+export const DEMANDS: Record<Demand, string> = {
+  grip: 'Pegada',
+  triceps: 'Tríceps',
+  shoulders: 'Ombros',
+  hip_flexors: 'Flexores do quadril',
+}
+
+export const BLOCKS: Record<SessionBlock, string> = {
+  skill: 'Início · habilidade',
+  main: 'Treino',
+  core_finisher: 'Core final',
+}
+
+/** Chave do grupo muscular de core (antes da versão 2 do banco era 'abdomen'). */
+export const CORE_MUSCLE = 'core'
 
 export const muscleLabel = (key: string) => MUSCLES[key] ?? key
 export const equipmentLabel = (key: string | null) => (key ? (EQUIPMENT[key] ?? key) : null)

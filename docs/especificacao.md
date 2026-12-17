@@ -18,7 +18,7 @@ Um app pessoal (PWA) para registrar treinos de academia e calistenia, que substi
 - Rotação fixa: Peito e tríceps, Ombro, Costas e bíceps, Perna (alternando Perna A e Perna B a cada rodada).
 - Mistura musculação (carga e repetições) com calistenia (repetições, tempo, progressões como tuck, L-sit, dragon flag).
 - Quando só anota a carga, fez 12 repetições. “t.” significa carga total (anilhas mais barra).
-- Faz séries de aquecimento em alguns exercícios.
+- Faz séries de aquecimento em alguns exercícios. Faz core (abdominal) em todo treino, 2 ou 3 exercícios que mudam de um dia para o outro (seção Bloco de core).
 - Marcadores usados hoje: 🆙 subir carga na próxima vez; ☠️ ou 💀 muito difícil.
 
 ## Funcionalidades
@@ -50,6 +50,46 @@ A v1 substitui o WhatsApp no treino e já entrega os primeiros indicadores de ev
 - Uso por outras pessoas (contas, compartilhamento).
 - Análise temporal por ficha e por grupo muscular: cada estatística da sessão vira uma série no tempo (volume, fadiga, ritmo, densidade, força), com tendências, platôs e comparação entre períodos. Não exige dados novos: tudo sai das sessões já registradas.
 
+## Bloco de core (abdominal em todo treino)
+
+Toda sessão tem 2 ou 3 exercícios de core, que mudam de um treino para o outro. O app sugere o core do dia a partir do que foi feito no treino anterior e da ficha de hoje; o usuário aceita, troca ou edita. Objetivo de longo prazo: front lever.
+
+**Categorias de core**
+
+| Categoria | Exercícios | Exige |
+| --- | --- | --- |
+| Isometria e anti-extensão | Tuck front lever (hold e negativas), L na barra, L-sit, canoinha (hollow hold), prancha RKC, prancha padrão | Pegada e ombros (front lever, L na barra); tríceps (L-sit) |
+| Alavanca longa e excêntricos | Dragon flag, leg raises no banco romano, tesoura (flutter kicks), estrela | Flexores do quadril; dragon flag é muito pesado |
+| Oblíquos e rotação | Mão no tornozelo (toes to toes), rotação com peso (russian twist) | Pouca demanda dos braços |
+| Clássicos e sobrecarga | Máquina de abdominal deitado (Gym80 3034), abdômen infra (elevação de quadril), curtinho, abdominal normal | Pouca demanda dos braços |
+
+**Posição no treino**
+
+- **Habilidade (início, logo após o aquecimento):** exercícios que exigem sistema nervoso descansado, pegada ou tríceps (tuck front lever, L-sit).
+- **Finalizador (fim do treino):** biset ou triset de alta intensidade para esgotar o core sem roubar força dos exercícios principais.
+
+**Foco por ficha**
+
+| Ficha | Foco do core | Evitar no fim |
+| --- | --- | --- |
+| Costas e bíceps | Força e sobrecarga central: máquina Gym80 3034 + isometria no solo (prancha RKC, tesoura) | Tudo que exige pegada: leg raises, L na barra |
+| Peito e tríceps | Oblíquos e rotação, para descansar o reto abdominal; L-sit vai para o início | Tudo que exige tríceps |
+| Ombro | Alavanca longa e excêntricos | Exercícios que pesam nos ombros |
+| Perna A | Compressão inferior e quadril; braços descansados, bom dia para L na barra, dragon flag, leg raises | Nada |
+| Perna B | Porção superior + anti-extensão | Nada |
+
+**Regras da sugestão (core do dia)**
+
+1. Candidatos: exercícios da biblioteca com grupo principal “core” e local compatível.
+2. Excluir os exercícios de core feitos na sessão anterior (qualquer ficha).
+3. Respeitar o intervalo mínimo de cada exercício: dragon flag com pelo menos 2 dias de intervalo e no máximo 2 vezes por semana.
+4. No finalizador, excluir exercícios que exigem o que a ficha já cansou (coluna “Evitar no fim”).
+5. Priorizar a categoria do foco da ficha; completar com outras categorias até 2 ou 3 exercícios.
+6. Exercícios de habilidade vão para o bloco de início; os demais formam o biset ou triset final.
+7. É só sugestão: o usuário pode trocar, remover ou adicionar, como em qualquer exercício.
+
+As regras ficam em dados (categoria, exigências, intervalo mínimo, foco por ficha), não fixas no código, para o usuário ajustar sem programar.
+
 ## Telas e fluxos
 
 Cinco abas na barra inferior: Hoje, Evolução, Histórico, Biblioteca e Perfil. O fluxo principal é Hoje → Sessão → Exercício → salvar série, repetido até finalizar.
@@ -77,6 +117,8 @@ Sete entidades guardam só dados brutos. Toda linha tem `id` (UUID gerado no apa
 ```ts
 type MeasureType = 'reps' | 'time' | 'load_reps';
 type Effort = 'easy' | 'ok' | 'hard';
+type CoreCategory = 'isometric' | 'long_lever' | 'obliques' | 'classic';
+type Demand = 'grip' | 'triceps' | 'shoulders' | 'hip_flexors';
 
 interface Exercise {            // biblioteca
   name: string;
@@ -91,6 +133,11 @@ interface Exercise {            // biblioteca
   techniqueNote: string | null; // dica fixa: 'descer até o fim'
   machineSetting: string | null;// regulagem: 'M/-1'
   restTargetSec: number | null;
+  coreCategory: CoreCategory | null; // só para exercícios de core
+  demands: Demand[];            // o que o exercício exige além do core
+  isSkill: boolean;             // vai para o início do treino
+  minDaysBetween: number | null;// ex.: 2 no dragon flag
+  maxPerWeek: number | null;    // ex.: 2 no dragon flag
   archived: boolean;
 }
 
@@ -98,6 +145,8 @@ interface WorkoutTemplate {     // ficha
   name: string;                 // 'Peito e tríceps', 'Perna A'
   rotationOrder: number | null; // posição na rotação
   rotationGroup: string | null; // 'perna' para A/B alternarem no mesmo slot
+  coreFocus: CoreCategory[];    // categorias priorizadas no core do dia
+  coreAvoidDemands: Demand[];   // exigências a evitar no finalizador
 }
 
 interface TemplateExercise {
@@ -121,6 +170,9 @@ interface SessionExercise {
   exerciseId: string;
   order: number;
   skipped: boolean;
+  block: 'skill' | 'main' | 'core_finisher';
+  supersetGroup: number | null; // biset/triset: mesmo número = mesmo grupo
+  suggested: boolean;           // veio da sugestão de core do dia
   effort: Effort | null;
   increaseNext: boolean;        // 🆙
   note: string | null;          // sensações e dores do dia
@@ -223,6 +275,15 @@ Carga máxima estimada para 1 repetição (fórmula de Epley, usada só com reps
 | Marcadores e notas | Exercícios marcados difíceis, com subir carga, e notas do dia |
 | Carga relativa | Volume ÷ peso corporal mais recente na data da sessão |
 
+**Core**
+
+| Indicador | Cálculo |
+| --- | --- |
+| Core do dia (na hora do treino) | Sugestão pelas regras da seção Bloco de core, com o último registro de cada exercício sugerido |
+| Dias desde cada exercício de core | Hoje menos a data da última sessão em que foi feito |
+| Distribuição por categoria | Séries de core por categoria nas últimas 2 semanas, para ver se o rodízio está equilibrado |
+| Progressão rumo ao front lever | Maior tempo de hold e total de negativas por sessão no tuck front lever, em gráfico de linha |
+
 **Para evoluir depois:** o índice de intensidade será refinado com base nos dados acumulados (combinação de volume, carga relativa, queda de reps entre séries e esforço marcado). Por isso a camada de cálculo deve ficar isolada em funções puras e testadas, fáceis de trocar.
 
 ## Arquitetura e armazenamento
@@ -256,7 +317,7 @@ Sete fases, cada uma entregando algo usável no celular. A partir da fase 3 o ap
 
 1. **Base do projeto:** Vite + React + TypeScript + Tailwind, PWA instalável funcionando offline, navegação com as cinco abas, deploy na Vercel.
 2. **Dados locais:** esquema Dexie das sete entidades, biblioteca de exercícios (criar, editar, filtrar), fichas e ordem da rotação.
-3. **Registro do treino:** tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre.
+3. **Registro do treino:** tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre. Logo em seguida, a fase 3b: bloco de core (seção Bloco de core), só acrescentando campos e a sugestão do core do dia, sem refazer o registro.
 4. **Cronômetros:** descanso manual com alvo e aviso, séries por tempo.
 5. **Indicadores:** módulo `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.
 6. **Perfil e corpo:** medições, IMC, força relativa; exportar dados em JSON.

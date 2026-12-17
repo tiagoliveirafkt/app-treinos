@@ -1,5 +1,40 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Placeholder, ScreenHeader } from '../components/ScreenHeader.tsx'
+import { Field, Segmented } from '../components/ui.tsx'
+import { SETTINGS, setSetting, useSetting } from '../db/settings.ts'
+
+const CORE_COUNTS = { '2': '2 exercícios', '3': '3 exercícios' }
+const SKILL_COUNTS = { '0': 'Nenhum', '1': 'Até 1', '2': 'Até 2' }
+
+/** Quantidades usadas na sugestão do core do dia (as regras ficam em dados). */
+function CoreRulesSection() {
+  const rules = useSetting(SETTINGS.coreRules)
+  if (!rules) return null
+  return (
+    <section className="space-y-4 rounded-2xl bg-zinc-900 p-5">
+      <div>
+        <h2 className="font-medium">Core do dia</h2>
+        <p className="text-xs text-zinc-500">
+          Foco de cada ficha em Biblioteca › Fichas; categoria e intervalos em cada exercício de core.
+        </p>
+      </div>
+      <Field label="Quantos exercícios sugerir">
+        <Segmented
+          value={String(rules.targetCount) as keyof typeof CORE_COUNTS}
+          onChange={(v) => setSetting(SETTINGS.coreRules, { targetCount: Number(v) })}
+          options={CORE_COUNTS}
+        />
+      </Field>
+      <Field label="Habilidade no início do treino">
+        <Segmented
+          value={String(rules.maxSkill) as keyof typeof SKILL_COUNTS}
+          onChange={(v) => setSetting(SETTINGS.coreRules, { maxSkill: Number(v) })}
+          options={SKILL_COUNTS}
+        />
+      </Field>
+    </section>
+  )
+}
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener('online', callback)
@@ -52,6 +87,7 @@ export function PerfilScreen() {
             {persisted === null ? '…' : persisted ? 'Protegidos' : 'Podem ser limpos pelo navegador'}
           </span>
         </section>
+        <CoreRulesSection />
         <Placeholder phase={6}>
           Altura, idade e histórico de peso, novas medições e exportação dos dados.
         </Placeholder>

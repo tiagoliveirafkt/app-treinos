@@ -33,7 +33,7 @@ describe('sessões', () => {
     const id = await startSessionFromTemplate(t.id)
     const session = (await db.sessions.get(id))!
     expect(session).toMatchObject({ templateId: t.id, name: 'Peito e tríceps', finishedAt: null, location: 'gym' })
-    const items = await db.sessionExercises.where('sessionId').equals(id).sortBy('order')
+    const items = (await db.sessionExercises.where('sessionId').equals(id).sortBy('order')).filter((i) => i.block === 'main')
     expect(items.map((i) => [i.exerciseId, i.order, i.skipped])).toEqual([
       ['e1', 0, false],
       ['e2', 1, false],

@@ -1,30 +1,39 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MUSCLES } from '../db/catalog.ts'
-import type { Exercise } from '../db/types.ts'
+import { LOCATIONS, MUSCLES } from '../db/catalog.ts'
+import type { Exercise, Location } from '../db/types.ts'
 import { EMPTY_FILTER, filterExercises } from '../domain/exerciseFilter.ts'
 import { ExerciseSummary } from './ExerciseSummary.tsx'
 import { Button, Chip, EmptyState, TextInput } from './ui.tsx'
 
 /**
  * Tela cheia para escolher exercícios. Tocar marca ou desmarca; fica aberta
- * para escolher vários de uma vez.
+ * para escolher vários de uma vez. Com `location` fora da academia, começa mostrando só o
+ * que dá para fazer ali ("o que posso fazer hoje").
  */
 export function ExercisePicker({
   exercises,
   selectedIds,
   onToggle,
   onClose,
+  title = 'Adicionar exercícios',
+  doneLabel = 'Concluir',
+  location,
 }: {
   exercises: Exercise[]
   selectedIds: Set<string>
   onToggle: (exerciseId: string) => void
   onClose: () => void
+  title?: string
+  doneLabel?: string
+  location?: Location
 }) {
   const [query, setQuery] = useState('')
   const [muscle, setMuscle] = useState<string | null>(null)
+  const [onlyHere, setOnlyHere] = useState(location !== undefined && location !== 'gym')
   const visible = useMemo(
-    () => filterExercises(exercises, { ...EMPTY_FILTER, query, muscle }),
-    [exercises, query, muscle],
+    () =>
+      filterExercises(exercises, { ...EMPTY_FILTER, query, muscle, location: onlyHere ? (location ?? null) : null }),
+    [exercises, query, muscle, onlyHere, location],
   )
 
   // Trava a rolagem da página por trás enquanto o seletor está aberto.
@@ -40,15 +49,15 @@ export function ExercisePicker({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Adicionar exercícios"
+      aria-label={title}
       className="fixed inset-0 z-30 flex flex-col bg-zinc-950 pt-[env(safe-area-inset-top)]"
     >
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col overflow-hidden">
         <div className="space-y-3 px-4 pt-4 pb-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold">Adicionar exercícios</h2>
+            <h2 className="text-xl font-bold">{title}</h2>
             <Button variant="primary" onClick={onClose}>
-              Concluir
+              {doneLabel}
             </Button>
           </div>
           <TextInput
@@ -59,6 +68,11 @@ export function ExercisePicker({
             onChange={(e) => setQuery(e.target.value)}
           />
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+            {location && (
+              <Chip selected={onlyHere} onClick={() => setOnlyHere(!onlyHere)}>
+                Só {LOCATIONS[location]}
+              </Chip>
+            )}
             {Object.entries(MUSCLES).map(([key, label]) => (
               <Chip key={key} selected={muscle === key} onClick={() => setMuscle(muscle === key ? null : key)}>
                 {label}

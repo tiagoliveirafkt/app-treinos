@@ -75,3 +75,25 @@ export function moveSlot(slots: Slots, index: number, direction: -1 | 1): Slots 
   ;[next[index], next[to]] = [next[to], next[index]]
   return next
 }
+
+type SessionLike = { templateId: string | null; startedAt: string; deletedAt: string | null }
+
+/**
+ * Próximo treino: o slot seguinte ao da última sessão feita de uma ficha da rotação.
+ * Dentro de um slot com várias fichas (Perna A e B), vem a seguinte à última feita.
+ * Treinos livres e fichas fora da rotação não mexem na rotação.
+ */
+export function nextTemplateId(templates: TemplateLike[], sessions: SessionLike[]): string | null {
+  const slots = buildSlots(templates)
+  if (slots.length === 0) return null
+  const done = sessions
+    .filter((s) => s.deletedAt === null && s.templateId !== null)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+  const slotOf = (id: string) => slots.findIndex((s) => s.includes(id))
+  const last = done.find((s) => slotOf(s.templateId!) !== -1)
+  const nextSlot = slots[last ? (slotOf(last.templateId!) + 1) % slots.length : 0]
+  if (nextSlot.length === 1) return nextSlot[0]
+  const lastInSlot = done.find((s) => nextSlot.includes(s.templateId!))
+  if (!lastInSlot) return nextSlot[0]
+  return nextSlot[(nextSlot.indexOf(lastInSlot.templateId!) + 1) % nextSlot.length]
+}

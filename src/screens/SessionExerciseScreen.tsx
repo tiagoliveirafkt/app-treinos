@@ -1,0 +1,357 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { useAutosave } from '../app/useAutosave.ts'
+import { BottomSheet } from '../components/BottomSheet.tsx'
+import { NumberStepper } from '../components/NumberStepper.tsx'
+import { BackHeader, Button, Chip, EmptyState, Field, TextArea, TextInput, Toggle } from '../components/ui.tsx'
+import { useExercise, useExercises } from '../db/exercises.ts'
+import { deleteSet, logSet, updateSessionExercise, updateSet, useLastRecord, useSessionDetail, type SessionDetail } from '../db/sessions.ts'
+import { useTemplateItems } from '../db/templates.ts'
+import type { Effort, Exercise, SessionExercise, SetEntry } from '../db/types.ts'
+import { daysSince, formatDaysAgo, formatTime } from '../domain/dates.ts'
+import type { ExerciseRecord } from '../domain/lastRecord.ts'
+import { formatDecimal, parseDecimal } from '../domain/numbers.ts'
+import {
+  EFFORTS,
+  canEnterPlates,
+  formatSet,
+  fromInput,
+  isValidSet,
+  prefillNextSet,
+  showsDuration,
+  showsLoad,
+  showsReps,
+  toInput,
+  type SetInput,
+  type SetValues,
+} from '../domain/sets.ts'
+
+export function SessionExerciseScreen() {
+  const { sessionId, itemId } = useParams()
+  const detail = useSessionDetail(sessionId)
+  const item = detail?.items.find((i) => i.id === itemId)
+  const exercise = useExercise(item?.exerciseId)
+
+  if (detail === undefined || (item && exercise === undefined)) return null
+  if (detail === null || !item || !exercise) {
+    return (
+      <>
+        <BackHeader to={sessionId ? `/treino/${sessionId}` : '/'} title="Exercício" />
+        <EmptyState>Exercício não encontrado neste treino.</EmptyState>
+      </>
+    )
+  }
+  return <ExerciseLogger key={item.id} detail={detail} item={item} exercise={exercise} />
+}
+
+function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; item: SessionExercise; exercise: Exercise }) {
+  const { session } = detail
+  const sets = useMemo(() => detail.setsByItem.get(item.id) ?? [], [detail, item.id])
+  const last = useLastRecord(exercise.id, session)
+  const templateItems = useTemplateItems(session.templateId ?? undefined)
+  const exercises = useExercises()
+  const [editing, setEditing] = useState<SetEntry | null>(null)
+  const [savedCount, setSavedCount] = useState(0)
+
+  const planned = templateItems?.find((t) => t.exerciseId === exercise.id)?.plannedSets
+  const workCount = sets.filter((s) => !s.isWarmup).length
+  const prefill = useMemo(() => prefillNextSet(sets, last?.sets ?? [], exercise), [sets, last, exercise])
+
+  const index = detail.items.findIndex((i) => i.id === item.id)
+  const next = detail.items.slice(index + 1).find((i) => !i.skipped)
+  const nextName = next && exercises?.find((e) => e.id === next.exerciseId)?.name
+
+  // Aviso curto de "salvo" depois de cada série.
+  useEffect(() => {
+    if (savedCount === 0) return
+    const id = setTimeout(() => setSavedCount(0), 1800)
+    return () => clearTimeout(id)
+  }, [savedCount])
+
+  async function save(values: SetValues, isWarmup: boolean) {
+    await logSet(item.id, values, isWarmup)
+    navigator.vibrate?.(30)
+    setSavedCount(sets.length + 1)
+  }
+
+  return (
+    <>
+      <BackHeader to={`/treino/${session.id}`} title={exercise.name} />
+      <p className="-mt-3 mb-4 text-sm text-zinc-400">
+        {planned ? `Série ${Math.min(workCount + 1, planned)} de ${planned}` : `${workCount} ${workCount === 1 ? 'série' : 'séries'}`}
+        {item.skipped && ' · pulado'}
+      </p>
+
+      <div className="space-y-4">
+        {last !== undefined && <LastRecordCard record={last} exercise={exercise} />}
+
+        {(exercise.techniqueNote || exercise.machineSetting) && (
+          <section className="space-y-1 rounded-2xl bg-zinc-900 px-4 py-3 text-sm">
+            {exercise.techniqueNote && (
+              <p>
+                <span className="text-zinc-500">Dica: </span>
+                {exercise.techniqueNote}
+              </p>
+            )}
+            {exercise.machineSetting && (
+              <p>
+                <span className="text-zinc-500">Regulagem: </span>
+                {item.machineSetting || exercise.machineSetting}
+              </p>
+            )}
+          </section>
+        )}
+
+        {sets.length > 0 && (
+          <section>
+            <h2 className="mb-2 text-sm font-semibold text-zinc-400">Hoje</h2>
+            <ol className="divide-y divide-zinc-800/80 overflow-hidden rounded-2xl bg-zinc-900">
+              {sets.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(s)}
+                    className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left active:bg-zinc-800"
+                  >
+                    <span className="w-6 text-sm font-semibold text-zinc-500">{s.isWarmup ? 'aq' : sets.filter((x) => !x.isWarmup).indexOf(s) + 1}</span>
+                    <span className={`flex-1 text-lg font-semibold tabular-nums ${s.isWarmup ? 'text-zinc-400' : ''}`}>
+                      {formatSet(s, exercise)}
+                    </span>
+                    <span className="text-xs text-zinc-500">{formatTime(s.loggedAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <section className="rounded-3xl bg-zinc-900 p-4">
+          {last !== undefined && (
+            <SetForm
+              key={sets.length}
+              exercise={exercise}
+              initial={toInput(prefill, exercise)}
+              submitLabel="Salvar série"
+              onSubmit={save}
+            />
+          )}
+          {savedCount > 0 && (
+            <p role="status" className="mt-3 text-center text-sm font-medium text-emerald-400">
+              ✓ Série salva
+            </p>
+          )}
+        </section>
+
+        <SessionExerciseDetails item={item} exercise={exercise} />
+
+        {next ? (
+          <Link
+            to={`/treino/${session.id}/${next.id}`}
+            replace
+            className="flex min-h-14 w-full items-center justify-center rounded-xl bg-zinc-800 px-4 font-semibold active:bg-zinc-700"
+          >
+            Próximo: {nextName ?? 'exercício'} →
+          </Link>
+        ) : (
+          <Link
+            to={`/treino/${session.id}`}
+            className="flex min-h-14 w-full items-center justify-center rounded-xl bg-zinc-800 px-4 font-semibold active:bg-zinc-700"
+          >
+            Voltar ao treino
+          </Link>
+        )}
+      </div>
+
+      {editing && (
+        <BottomSheet title="Corrigir série" onClose={() => setEditing(null)}>
+          <SetForm
+            key={editing.id}
+            exercise={exercise}
+            initial={toInput(editing, exercise)}
+            initialWarmup={editing.isWarmup}
+            submitLabel="Salvar alterações"
+            onSubmit={async (values, isWarmup) => {
+              await updateSet(editing.id, values, isWarmup)
+              setEditing(null)
+            }}
+          />
+          <Button
+            variant="ghost"
+            className="mt-2 w-full text-red-400"
+            onClick={async () => {
+              await deleteSet(editing.id)
+              setEditing(null)
+            }}
+          >
+            Excluir série
+          </Button>
+        </BottomSheet>
+      )}
+    </>
+  )
+}
+
+function LastRecordCard({ record, exercise }: { record: ExerciseRecord | null; exercise: Exercise }) {
+  if (!record) {
+    return <p className="rounded-2xl bg-zinc-900 px-4 py-3 text-sm text-zinc-400">Primeira vez neste exercício.</p>
+  }
+  const { session, sessionExercise: se, sets } = record
+  return (
+    <section className="rounded-2xl bg-zinc-900 px-4 py-3">
+      <p className="text-sm text-zinc-400">
+        Última vez · {formatDaysAgo(daysSince(session.startedAt))}
+        {se.effort && <span className="ml-2 rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">{EFFORTS[se.effort]}</span>}
+        {se.increaseNext && <span className="ml-1.5 rounded-md bg-emerald-900 px-1.5 py-0.5 text-xs text-emerald-300">🆙 subir carga</span>}
+      </p>
+      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-semibold tabular-nums">
+        {sets.map((s) => (
+          <span key={s.id} className={s.isWarmup ? 'font-normal text-zinc-500' : ''}>
+            {s.isWarmup && 'aq '}
+            {formatSet(s, exercise)}
+          </span>
+        ))}
+      </p>
+      {se.note && <p className="mt-1 text-sm text-zinc-400 italic">“{se.note}”</p>}
+    </section>
+  )
+}
+
+/** Formulário de uma série: novo registro ou correção. */
+function SetForm({
+  exercise,
+  initial,
+  initialWarmup = false,
+  submitLabel,
+  onSubmit,
+}: {
+  exercise: Exercise
+  initial: SetInput
+  initialWarmup?: boolean
+  submitLabel: string
+  onSubmit: (values: SetValues, isWarmup: boolean) => Promise<void>
+}) {
+  const [input, setInput] = useState(initial)
+  const [warmup, setWarmup] = useState(initialWarmup)
+  const [saving, setSaving] = useState(false)
+  const set = (patch: Partial<SetInput>) => setInput((i) => ({ ...i, ...patch }))
+
+  const values = fromInput(input, exercise)
+  const valid = isValidSet(values, exercise)
+  const bar = exercise.barWeightKg ?? 0
+
+  function togglePlates() {
+    const load = parseDecimal(input.load)
+    const converted = load === null ? null : input.plates ? load + bar : Math.max(0, load - bar)
+    set({ plates: !input.plates, load: formatDecimal(converted) })
+  }
+
+  const loadLabel = exercise.usesBodyweight
+    ? 'Carga extra (kg)'
+    : input.plates
+      ? `Anilhas (kg) + ${formatDecimal(bar)} da barra`
+      : 'Carga total (kg)'
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!valid || saving) return
+        setSaving(true)
+        try {
+          await onSubmit(values, warmup)
+        } finally {
+          setSaving(false)
+        }
+      }}
+    >
+      {showsLoad(exercise) && (
+        <div>
+          <NumberStepper
+            label={loadLabel}
+            value={input.load}
+            onChange={(load) => set({ load })}
+            step={2.5}
+            decimal
+            placeholder={exercise.usesBodyweight ? 'Sem carga' : 'kg'}
+          />
+          {canEnterPlates(exercise) && input.plates && values.loadKg !== null && (
+            <p className="mt-1 text-center text-xs text-zinc-500">Total: {formatDecimal(values.loadKg)} kg</p>
+          )}
+        </div>
+      )}
+      {showsReps(exercise) && (
+        <NumberStepper label="Repetições" value={input.reps} onChange={(reps) => set({ reps })} step={1} min={1} />
+      )}
+      {showsDuration(exercise) && (
+        <NumberStepper label="Tempo (segundos)" value={input.duration} onChange={(duration) => set({ duration })} step={5} min={5} />
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Chip selected={warmup} onClick={() => setWarmup(!warmup)}>
+          Aquecimento
+        </Chip>
+        {canEnterPlates(exercise) && (
+          <Chip selected={input.plates} onClick={togglePlates}>
+            Só anilhas
+          </Chip>
+        )}
+      </div>
+
+      <Button type="submit" variant="primary" disabled={!valid || saving} className="min-h-14 w-full text-lg">
+        {warmup && submitLabel === 'Salvar série' ? 'Salvar aquecimento' : submitLabel}
+      </Button>
+    </form>
+  )
+}
+
+/** Esforço, subir carga, nota do dia e regulagem usada hoje. */
+function SessionExerciseDetails({ item, exercise }: { item: SessionExercise; exercise: Exercise }) {
+  const [note, setNote] = useState(item.note ?? '')
+  const [setting, setSetting] = useState(item.machineSetting ?? '')
+  const flushNote = useAutosave(note, (v) => updateSessionExercise(item.id, { note: v.trim() || null }))
+  const flushSetting = useAutosave(setting, (v) => updateSessionExercise(item.id, { machineSetting: v.trim() || null }))
+
+  return (
+    <section className="space-y-4 rounded-2xl bg-zinc-900 p-4">
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium text-zinc-300">Esforço</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {(Object.entries(EFFORTS) as [Effort, string][]).map(([key, label]) => (
+            <Chip
+              key={key}
+              selected={item.effort === key}
+              onClick={() => updateSessionExercise(item.id, { effort: item.effort === key ? null : key })}
+            >
+              {label}
+            </Chip>
+          ))}
+        </div>
+      </fieldset>
+      <Toggle
+        checked={item.increaseNext}
+        onChange={(increaseNext) => updateSessionExercise(item.id, { increaseNext })}
+        label="🆙 Subir carga na próxima"
+      />
+      <Field label="Nota do dia">
+        <TextArea
+          rows={2}
+          placeholder="Sensações, dores…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={flushNote}
+        />
+      </Field>
+      {exercise.measureType !== 'time' && (
+        <Field label="Regulagem usada hoje">
+          <TextInput
+            placeholder={exercise.machineSetting ?? 'Ex.: banco 3'}
+            value={setting}
+            onChange={(e) => setSetting(e.target.value)}
+            onBlur={flushSetting}
+          />
+        </Field>
+      )}
+    </section>
+  )
+}

@@ -127,7 +127,7 @@ export async function setPlannedSets(itemId: string, plannedSets: number): Promi
 }
 
 /** Itens vivos da ficha, na ordem. */
-async function templateItems(templateId: string): Promise<TemplateExercise[]> {
+export async function templateItems(templateId: string): Promise<TemplateExercise[]> {
   const items = await db.templateExercises.where('templateId').equals(templateId).filter(isAlive).toArray()
   return items.sort((a, b) => a.order - b.order)
 }

@@ -10,7 +10,10 @@ A especificação completa está em [docs/especificacao.md](docs/especificacao.m
 - `npm run build`: checa tipos (`tsc -b`) e gera `dist/` com o service worker.
 - `npm run preview`: serve o build; use para testar PWA e offline.
 - `npm run lint`: oxlint.
+- `npm test`: Vitest uma vez (`npm run test:watch` para modo contínuo). O IndexedDB dos testes vem do `fake-indexeddb` (`src/test/setup.ts`).
 - `npm run icons`: regenera os ícones PNG a partir de `public/favicon.svg`.
+
+Antes de dar uma fase por concluída: `npm test`, `npm run lint` e `npm run build` sem erros.
 
 ## Stack (decidida, não trocar sem pedir)
 
@@ -47,7 +50,7 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 
 ## Regras de negócio que não são óbvias
 
-- **Próximo treino:** ficha com `rotationOrder` seguinte à do último treino feito. Fichas com o mesmo `rotationGroup` (Perna A e Perna B) dividem um slot e se alternam a cada rodada.
+- **Próximo treino:** ficha com `rotationOrder` seguinte à do último treino feito. Fichas com o mesmo `rotationGroup` (Perna A e Perna B) dividem um slot (mesmo `rotationOrder`) e se alternam a cada rodada. A rotação é manipulada como lista de slots em `domain/rotation.ts`; posições ficam sempre contíguas a partir de 1, e `rotationGroup` é guardado normalizado (minúsculo, sem espaços nas pontas).
 - **Último registro** de um exercício: a sessão mais recente em que ele não foi pulado.
 - **Cálculos excluem** séries de aquecimento e exercícios pulados, sempre.
 - **1RM estimado** (Epley) só com reps de 1 a 12: `C_ef × (1 + reps/30)`.
@@ -56,13 +59,34 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - **Grupo muscular:** músculos secundários contam 0,5 série.
 - **Cronômetros** calculam o tempo pelo horário de início (não por contagem de ticks), para ficarem certos depois de a tela bloquear.
 
+## Estrutura do código
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `src/app/` | Rotas, layout com a barra de abas, `useGoBack` |
+| `src/screens/` | Uma tela por arquivo |
+| `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…) |
+| `src/db/` | Dexie (`db.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais (`catalog.ts`), dados iniciais (`seed.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`) |
+| `src/domain/` | Regras puras sem banco nem React (rotação, filtros, números), cada uma com `.test.ts` ao lado |
+| `src/metrics/` | Indicadores (fase 5), funções puras testadas |
+
 ## Convenções
 
-- Interface toda em **português do Brasil**. Código (nomes de variáveis, funções, tipos) em inglês, como no modelo de dados da especificação.
-- Mobile primeiro: layout pensado para celular em pé, respeitando `env(safe-area-inset-*)` no iPhone.
+- Interface toda em **português do Brasil**. Código (nomes de variáveis, funções, tipos) em inglês, como no modelo de dados da especificação. Rotas em português (`/biblioteca/fichas`).
+- Mobile primeiro: layout pensado para celular em pé, respeitando `env(safe-area-inset-*)` no iPhone. Áreas de toque de pelo menos 44 px.
 - Tema escuro, cor de destaque `emerald`.
-- Telas em `src/screens/`, componentes reutilizáveis em `src/components/`, estrutura do app (layout e rotas) em `src/app/`.
-- Nada de lógica de cálculo dentro de componentes: vai para `src/metrics/` com teste.
+- Nada de lógica de cálculo ou regra de negócio dentro de componentes: vai para `src/domain/` ou `src/metrics/` com teste.
+
+**Banco local (Dexie)**
+
+- Telas nunca escrevem direto no `db`: usam as funções de `src/db/<assunto>.ts`, que preenchem `id`, `createdAt`, `updatedAt` (via `newRow` e `nowIso` de `rows.ts`) e só atualizam linhas que mudaram.
+- Toda escrita atualiza `updatedAt`; exclusão é `deletedAt` preenchido. Leituras filtram com `isAlive`.
+- Leitura reativa com `useLiveQuery` (retorna `undefined` enquanto carrega: tratar como "carregando", não como vazio).
+- Mudança de esquema = nova `db.version(n)` com upgrade; nunca editar uma versão já publicada.
+- Grupos musculares, equipamentos e locais são guardados como chave (`'triceps'`, `'barra_fixa'`, `'gym'`); o rótulo vem de `catalog.ts`.
+- Os dados iniciais (37 exercícios comuns e as 5 fichas da rotação, sem exercícios) entram só quando o banco é criado (`db.on('populate')`).
+- Números digitados aceitam vírgula: usar `parseDecimal`/`formatDecimal` de `domain/numbers.ts`.
+- Exercícios não são excluídos, só arquivados (o histórico aponta para eles). Fichas podem ser excluídas (lógico).
 
 ## Limitações conhecidas
 
@@ -75,7 +99,7 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 Implementar uma fase por vez e testar no celular ao fim de cada uma.
 
 1. **Base do projeto** ✅ Vite + React + TS + Tailwind, PWA instalável offline, cinco abas (Hoje, Evolução, Histórico, Biblioteca, Perfil), configuração de deploy na Vercel.
-2. **Dados locais:** esquema Dexie das sete entidades, biblioteca de exercícios (criar, editar, filtrar), fichas e ordem da rotação.
+2. **Dados locais** ✅ esquema Dexie das sete entidades, biblioteca de exercícios (criar, editar, filtrar), fichas e ordem da rotação.
 3. **Registro do treino:** tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre.
 4. **Cronômetros:** descanso manual com alvo e aviso, séries por tempo.
 5. **Indicadores:** `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.

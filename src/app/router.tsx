@@ -4,6 +4,9 @@ import { HojeScreen } from '../screens/HojeScreen.tsx'
 import { EvolucaoScreen } from '../screens/EvolucaoScreen.tsx'
 import { HistoricoScreen } from '../screens/HistoricoScreen.tsx'
 import { BibliotecaScreen } from '../screens/BibliotecaScreen.tsx'
+import { ExerciseFormScreen } from '../screens/ExerciseFormScreen.tsx'
+import { FichasScreen } from '../screens/FichasScreen.tsx'
+import { FichaEditScreen } from '../screens/FichaEditScreen.tsx'
 import { PerfilScreen } from '../screens/PerfilScreen.tsx'
 
 export const router = createBrowserRouter([
@@ -15,6 +18,10 @@ export const router = createBrowserRouter([
       { path: 'evolucao', Component: EvolucaoScreen },
       { path: 'historico', Component: HistoricoScreen },
       { path: 'biblioteca', Component: BibliotecaScreen },
+      { path: 'biblioteca/exercicios/novo', Component: ExerciseFormScreen },
+      { path: 'biblioteca/exercicios/:id', Component: ExerciseFormScreen },
+      { path: 'biblioteca/fichas', Component: FichasScreen },
+      { path: 'biblioteca/fichas/:id', Component: FichaEditScreen },
       { path: 'perfil', Component: PerfilScreen },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

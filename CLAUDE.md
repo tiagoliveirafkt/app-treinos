@@ -69,6 +69,14 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - **Descanso** é manual (botão na tela do exercício), um por vez, e aparece numa barra fixa acima das abas em qualquer tela. O alvo vem de `restTargetSec` do exercício e pode ser ajustado só para aquele descanso. O estado em andamento fica no `localStorage` (`app/restTimer.ts`): é estado de tela, não dado. A próxima série salva na sessão grava o tempo em `restSec` e encerra o descanso; um descanso encerrado há mais de 10 min não vale. Finalizar ou descartar o treino apaga o descanso.
 - **Aviso de alvo** (descanso e série por tempo): vibração + bipe pelo Web Audio (destravado no toque que inicia o cronômetro) + mudança de cor. Toca uma vez; se o app volta mais de 10 s depois do alvo, só marca, sem tocar. Com cronômetro correndo, a tela fica acesa (`useWakeLock`).
 - **Série por tempo:** "Cronometrar série" abre um cronômetro de tela cheia (contagem 3, 2, 1; meta = segundos do formulário); "Parar" preenche os segundos e o usuário salva.
+- **Indicadores (fase 5)** são calculados em `src/metrics/` a partir de `SessionBundle` (sessão + itens com exercício e séries), montados por `db/history.ts` (`useHistory` lê tudo uma vez; hooks menores para a hora do treino). Nada é salvo.
+  - Semana vai de segunda a domingo; dia é a chave local `AAAA-MM-DD`.
+  - Peso corporal numa data: a medição mais recente até aquele dia (ou a mais antiga, se todas forem depois).
+  - Duração = última série válida − início. Ritmo usa só séries válidas.
+  - Intensidade compara o volume com a média das 5 sessões anteriores da mesma ficha: abaixo de 0,9 leve, até 1,1 normal, acima intenso. Treino livre não tem intensidade.
+  - Recorde só existe com histórico anterior (a primeira vez não é recorde). Na hora do treino o aviso conta carga, reps numa carga, 1RM e tempo; volume da sessão só no resumo.
+  - Meta de hoje (`metrics/goal.ts`): +2,5 kg na série mais pesada se há carga, +1 rep sem carga, +5 s em tempo.
+  - Calendário colore o dia pelo grupo principal dominante, sem contar o core (cores em `MUSCLE_COLORS`, `catalog.ts`).
 
 ## Estrutura do código
 
@@ -76,14 +84,14 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 | --- | --- |
 | `src/app/` | Rotas, layout com a barra de abas e hooks de app (`useGoBack`, `useNow`, `useAutosave`, `useWakeLock`), o descanso em andamento (`restTimer.ts`) e os avisos de som e vibração (`alerts.ts`) |
 | `src/screens/` | Uma tela por arquivo |
-| `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…), além de `BottomSheet`, `NumberStepper`, `ExercisePicker`, `SortableList` (arrastar com toque longo), `RestTimerBar` e `SetStopwatch` |
-| `src/db/` | Dexie (`db.ts`), migrações (`migrations.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais/categorias de core (`catalog.ts`), dados iniciais (`seed.ts`), preferências (`settings.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`, `sessions.ts`, `core.ts`) |
+| `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…), além de `BottomSheet`, `NumberStepper`, `ExercisePicker`, `SortableList` (arrastar com toque longo), `RestTimerBar`, `SetStopwatch`, `stats.tsx` (blocos de indicador), `charts.tsx` (Recharts com o tema) e `TrainingCalendar` |
+| `src/db/` | Dexie (`db.ts`), migrações (`migrations.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais/categorias de core (`catalog.ts`), dados iniciais (`seed.ts`), preferências (`settings.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`, `sessions.ts`, `core.ts`, `history.ts`) |
 | `src/domain/` | Regras puras sem banco nem React (rotação e próximo treino, séries e pré-preenchimento, último registro, sugestão de core, cronômetros, reordenação, datas, filtros, números), cada uma com `.test.ts` ao lado |
-| `src/metrics/` | Indicadores (fase 5), funções puras testadas |
+| `src/metrics/` | Indicadores, funções puras testadas: `base` (séries válidas, carga efetiva, volume, 1RM), `records`, `goal`, `session` (resumo e intensidade), `calendar` (dias, sequência, frequência), `muscles`, `exercise` (histórico e recordes por exercício), `core`; `fixtures.ts` monta dados de teste |
 
 ## Convenções
 
-- Interface toda em **português do Brasil**. Código (nomes de variáveis, funções, tipos) em inglês, como no modelo de dados da especificação. Rotas em português (`/biblioteca/fichas`, `/treino/:sessionId/:itemId`).
+- Interface toda em **português do Brasil**. Código (nomes de variáveis, funções, tipos) em inglês, como no modelo de dados da especificação. Rotas em português (`/biblioteca/fichas`, `/treino/:sessionId/:itemId`, `/historico/:sessionId` para o resumo, `/evolucao/exercicio/:id`). Telas com gráficos (Evolução, detalhe do exercício) carregam com `lazy` na rota.
 - Mobile primeiro: layout pensado para celular em pé, respeitando `env(safe-area-inset-*)` no iPhone. Áreas de toque de pelo menos 44 px.
 - Tema escuro, cor de destaque `emerald`.
 - Nada de lógica de cálculo ou regra de negócio dentro de componentes: vai para `src/domain/` ou `src/metrics/` com teste.
@@ -115,7 +123,7 @@ Implementar uma fase por vez e testar no celular ao fim de cada uma.
 3. **Registro do treino** ✅ tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre.
 3b. **Bloco de core** ✅ campos novos (esquema versão 2 com migração), exercícios de core com categoria e exigências, foco de core por ficha, core do dia sugerido e editável na sessão (habilidade no início, biset/triset no fim).
 4. **Cronômetros** ✅ descanso manual com alvo e aviso (barra fixa, `restSec` na série seguinte), séries por tempo com cronômetro de tela cheia, e reordenar exercícios da sessão arrastando.
-5. **Indicadores:** `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.
+5. **Indicadores** ✅ `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.
 6. **Perfil e corpo:** medições, IMC, força relativa, exportar dados em JSON.
 7. **Nuvem:** Supabase com auth e RLS, sincronização em segundo plano, indicador de status.
 

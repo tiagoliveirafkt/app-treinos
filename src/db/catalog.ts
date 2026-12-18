@@ -70,3 +70,22 @@ export const CORE_MUSCLE = 'core'
 
 export const muscleLabel = (key: string) => MUSCLES[key] ?? key
 export const equipmentLabel = (key: string | null) => (key ? (EQUIPMENT[key] ?? key) : null)
+
+/** Cor de cada grupo no calendário (dia colorido pelo grupo principal da sessão). */
+export const MUSCLE_COLORS: Record<string, string> = {
+  peito: '#f43f5e',
+  triceps: '#ec4899',
+  costas: '#3b82f6',
+  biceps: '#06b6d4',
+  ombro: '#f59e0b',
+  trapezio: '#eab308',
+  antebraco: '#0ea5e9',
+  quadriceps: '#8b5cf6',
+  posterior: '#a855f7',
+  gluteo: '#d946ef',
+  panturrilha: '#6366f1',
+  adutores: '#7c3aed',
+  lombar: '#14b8a6',
+  core: '#10b981',
+}
+export const DEFAULT_MUSCLE_COLOR = '#a1a1aa'

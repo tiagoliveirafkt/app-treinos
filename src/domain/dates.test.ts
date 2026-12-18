@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysSince, formatDaysAgo, formatElapsed } from './dates.ts'
+import { addDays, dayKey, daysSince, formatDaysAgo, formatElapsed, startOfWeek } from './dates.ts'
 
 describe('daysSince', () => {
   it('conta dias de calendário, não 24 horas', () => {
@@ -22,5 +22,15 @@ describe('formatElapsed', () => {
   it('mostra minutos e horas', () => {
     expect(formatElapsed(35 * 60000 + 59000)).toBe('35 min')
     expect(formatElapsed(65 * 60000)).toBe('1 h 05 min')
+  })
+})
+
+describe('dayKey, startOfWeek, addDays', () => {
+  it('usa o dia local e semanas de segunda a domingo', () => {
+    expect(dayKey(new Date(2026, 11, 5, 23, 59))).toBe('2026-12-05')
+    expect(dayKey(startOfWeek(new Date(2026, 11, 18)))).toBe('2026-12-14') // sexta → segunda
+    expect(dayKey(startOfWeek(new Date(2026, 11, 20)))).toBe('2026-12-14') // domingo → segunda anterior
+    expect(dayKey(startOfWeek(new Date(2026, 11, 14)))).toBe('2026-12-14')
+    expect(dayKey(addDays(new Date(2026, 11, 30), 3))).toBe('2027-01-02')
   })
 })

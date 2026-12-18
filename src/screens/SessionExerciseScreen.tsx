@@ -8,6 +8,7 @@ import { NumberStepper } from '../components/NumberStepper.tsx'
 import { SetStopwatch } from '../components/SetStopwatch.tsx'
 import { BackHeader, Button, Chip, EmptyState, Field, TextArea, TextInput, Toggle } from '../components/ui.tsx'
 import { useExercise, useExercises } from '../db/exercises.ts'
+import { useBodyweightAt, useExerciseRecords } from '../db/history.ts'
 import { deleteSet, logSet, updateSessionExercise, updateSet, useLastRecord, useSessionDetail, type SessionDetail } from '../db/sessions.ts'
 import { useTemplateItems } from '../db/templates.ts'
 import type { Effort, Exercise, SessionExercise, SetEntry } from '../db/types.ts'
@@ -15,6 +16,8 @@ import { daysSince, formatDaysAgo, formatTime } from '../domain/dates.ts'
 import type { ExerciseRecord } from '../domain/lastRecord.ts'
 import { formatDecimal, parseDecimal } from '../domain/numbers.ts'
 import { formatClock } from '../domain/timers.ts'
+import { suggestGoal } from '../metrics/goal.ts'
+import { RECORD_LABELS, newSetRecordKinds, type RecordKind } from '../metrics/records.ts'
 import {
   EFFORTS,
   canEnterPlates,
@@ -55,7 +58,10 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
   const templateItems = useTemplateItems(session.templateId ?? undefined)
   const exercises = useExercises()
   const [editing, setEditing] = useState<SetEntry | null>(null)
-  const [savedCount, setSavedCount] = useState(0)
+  const [saved, setSaved] = useState<{ count: number; records: RecordKind[] } | null>(null)
+  const [useGoalValues, setUseGoalValues] = useState(false)
+  const records = useExerciseRecords(exercise.id, session)
+  const bodyweightAt = useBodyweightAt()
   const rest = useRestTimer()
   const restRunning = rest?.sessionId === session.id && rest.endedAt === null
   const finished = session.finishedAt !== null
@@ -63,22 +69,33 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
   const planned = templateItems?.find((t) => t.exerciseId === exercise.id)?.plannedSets
   const workCount = sets.filter((s) => !s.isWarmup).length
   const prefill = useMemo(() => prefillNextSet(sets, last?.sets ?? [], exercise), [sets, last, exercise])
+  const goal = useMemo(
+    () =>
+      suggestGoal(
+        last ? { sets: last.sets, effort: last.sessionExercise.effort, increaseNext: last.sessionExercise.increaseNext } : null,
+        exercise,
+      ),
+    [last, exercise],
+  )
+  const goalApplied = useGoalValues && goal !== null && workCount === 0
 
   const index = detail.items.findIndex((i) => i.id === item.id)
   const next = detail.items.slice(index + 1).find((i) => !i.skipped)
   const nextName = next && exercises?.find((e) => e.id === next.exerciseId)?.name
 
-  // Aviso curto de "salvo" depois de cada série.
+  // Aviso curto de "salvo" (ou de recorde) depois de cada série.
   useEffect(() => {
-    if (savedCount === 0) return
-    const id = setTimeout(() => setSavedCount(0), 1800)
+    if (!saved) return
+    const id = setTimeout(() => setSaved(null), saved.records.length ? 4000 : 1800)
     return () => clearTimeout(id)
-  }, [savedCount])
+  }, [saved])
 
   async function save(values: SetValues, isWarmup: boolean) {
+    const bw = bodyweightAt?.(session.startedAt) ?? null
+    const broken = records ? newSetRecordKinds({ ...values, isWarmup }, sets, exercise, bw, records) : []
     await logSet(item.id, values, isWarmup, restTimer.takeForSet(session.id))
-    navigator.vibrate?.(30)
-    setSavedCount(sets.length + 1)
+    navigator.vibrate?.(broken.length ? [60, 60, 60, 60, 160] : 30)
+    setSaved({ count: sets.length + 1, records: broken })
   }
 
   return (
@@ -91,6 +108,22 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
 
       <div className="space-y-4">
         {last !== undefined && <LastRecordCard record={last} exercise={exercise} />}
+
+        {goal && !finished && (
+          <section className="flex items-center gap-3 rounded-2xl border border-emerald-800/60 bg-emerald-950/40 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-emerald-300">
+                🎯 Meta de hoje · {goal.reason === 'increase_next' ? 'você marcou 🆙' : 'da última vez foi fácil'}
+              </p>
+              <p className="text-lg font-bold tabular-nums">{formatSet(goal.values, exercise)}</p>
+            </div>
+            {workCount === 0 && (
+              <Button variant={goalApplied ? 'secondary' : 'primary'} onClick={() => setUseGoalValues(!goalApplied)}>
+                {goalApplied ? 'Desfazer' : 'Usar'}
+              </Button>
+            )}
+          </section>
+        )}
 
         {(exercise.techniqueNote || exercise.machineSetting) && (
           <section className="space-y-1 rounded-2xl bg-zinc-900 px-4 py-3 text-sm">
@@ -140,19 +173,24 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
         <section className="rounded-3xl bg-zinc-900 p-4">
           {last !== undefined && (
             <SetForm
-              key={sets.length}
+              key={`${sets.length}-${goalApplied}`}
               exercise={exercise}
-              initial={toInput(prefill, exercise)}
+              initial={toInput(goalApplied ? goal.values : prefill, exercise)}
               submitLabel="Salvar série"
               onSubmit={save}
               withStopwatch
             />
           )}
-          {savedCount > 0 && (
-            <p role="status" className="mt-3 text-center text-sm font-medium text-emerald-400">
-              ✓ Série salva
-            </p>
-          )}
+          {saved &&
+            (saved.records.length > 0 ? (
+              <p role="status" className="mt-3 rounded-xl bg-amber-500/15 px-3 py-2 text-center font-semibold text-amber-300">
+                🏆 Recorde: {saved.records.map((k) => RECORD_LABELS[k]).join(', ')}!
+              </p>
+            ) : (
+              <p role="status" className="mt-3 text-center text-sm font-medium text-emerald-400">
+                ✓ Série salva
+              </p>
+            ))}
           {!finished && (
             <Button
               className="mt-3 w-full"
@@ -222,13 +260,19 @@ function LastRecordCard({ record, exercise }: { record: ExerciseRecord | null; e
   if (!record) {
     return <p className="rounded-2xl bg-zinc-900 px-4 py-3 text-sm text-zinc-400">Primeira vez neste exercício.</p>
   }
+  const history = (
+    <Link to={`/evolucao/exercicio/${exercise.id}`} className="ml-auto shrink-0 text-sm font-medium text-emerald-400">
+      Histórico →
+    </Link>
+  )
   const { session, sessionExercise: se, sets } = record
   return (
     <section className="rounded-2xl bg-zinc-900 px-4 py-3">
-      <p className="text-sm text-zinc-400">
-        Última vez · {formatDaysAgo(daysSince(session.startedAt))}
-        {se.effort && <span className="ml-2 rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">{EFFORTS[se.effort]}</span>}
-        {se.increaseNext && <span className="ml-1.5 rounded-md bg-emerald-900 px-1.5 py-0.5 text-xs text-emerald-300">🆙 subir carga</span>}
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-zinc-400">
+        <span>Última vez · {formatDaysAgo(daysSince(session.startedAt))}</span>
+        {se.effort && <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">{EFFORTS[se.effort]}</span>}
+        {se.increaseNext && <span className="rounded-md bg-emerald-900 px-1.5 py-0.5 text-xs text-emerald-300">🆙 subir carga</span>}
+        {history}
       </p>
       <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-semibold tabular-nums">
         {sets.map((s) => (

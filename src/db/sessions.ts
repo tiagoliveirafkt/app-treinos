@@ -47,6 +47,11 @@ export async function finishSession(id: string, note: string | null): Promise<vo
   await db.sessions.update(id, { finishedAt: now, note: note?.trim() || null, updatedAt: now })
 }
 
+/** Nota geral do treino (também depois de finalizado). */
+export async function updateSessionNote(id: string, note: string): Promise<void> {
+  await db.sessions.update(id, { note: note.trim() || null, updatedAt: nowIso() })
+}
+
 /** Descarta o treino inteiro (exclusão lógica da sessão, exercícios e séries). */
 export async function discardSession(id: string): Promise<void> {
   await db.transaction('rw', [db.sessions, db.sessionExercises, db.sets], async () => {

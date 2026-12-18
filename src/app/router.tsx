@@ -1,7 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { AppLayout } from './AppLayout.tsx'
 import { HojeScreen } from '../screens/HojeScreen.tsx'
-import { EvolucaoScreen } from '../screens/EvolucaoScreen.tsx'
 import { HistoricoScreen } from '../screens/HistoricoScreen.tsx'
 import { BibliotecaScreen } from '../screens/BibliotecaScreen.tsx'
 import { ExerciseFormScreen } from '../screens/ExerciseFormScreen.tsx'
@@ -10,6 +9,7 @@ import { FichaEditScreen } from '../screens/FichaEditScreen.tsx'
 import { PerfilScreen } from '../screens/PerfilScreen.tsx'
 import { SessionScreen } from '../screens/SessionScreen.tsx'
 import { SessionExerciseScreen } from '../screens/SessionExerciseScreen.tsx'
+import { SessionSummaryScreen } from '../screens/SessionSummaryScreen.tsx'
 
 export const router = createBrowserRouter([
   {
@@ -19,8 +19,14 @@ export const router = createBrowserRouter([
       { index: true, Component: HojeScreen },
       { path: 'treino/:sessionId', Component: SessionScreen },
       { path: 'treino/:sessionId/:itemId', Component: SessionExerciseScreen },
-      { path: 'evolucao', Component: EvolucaoScreen },
+      // Telas com gráficos carregam sob demanda: o Recharts não pesa na abertura do app.
+      { path: 'evolucao', lazy: async () => ({ Component: (await import('../screens/EvolucaoScreen.tsx')).EvolucaoScreen }) },
+      {
+        path: 'evolucao/exercicio/:id',
+        lazy: async () => ({ Component: (await import('../screens/ExerciseDetailScreen.tsx')).ExerciseDetailScreen }),
+      },
       { path: 'historico', Component: HistoricoScreen },
+      { path: 'historico/:sessionId', Component: SessionSummaryScreen },
       { path: 'biblioteca', Component: BibliotecaScreen },
       { path: 'biblioteca/exercicios/novo', Component: ExerciseFormScreen },
       { path: 'biblioteca/exercicios/:id', Component: ExerciseFormScreen },

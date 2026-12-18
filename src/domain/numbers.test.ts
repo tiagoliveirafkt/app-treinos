@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDecimal, parseDecimal } from './numbers.ts'
+import { formatChange, formatDecimal, formatNumber, formatPercent, parseDecimal } from './numbers.ts'
 
 describe('parseDecimal', () => {
   it('aceita vírgula e ponto', () => {
@@ -18,5 +18,16 @@ describe('formatDecimal', () => {
     expect(formatDecimal(2.5)).toBe('2,5')
     expect(formatDecimal(20)).toBe('20')
     expect(formatDecimal(null)).toBe('')
+  })
+})
+
+describe('formatNumber, formatChange, formatPercent', () => {
+  it('formata no padrão brasileiro', () => {
+    expect(formatNumber(1234.56)).toBe('1.234,6')
+    expect(formatNumber(1234.56, 0)).toBe('1.235')
+    expect(formatChange(0.123)).toBe('+12%')
+    expect(formatChange(-0.051)).toBe('−5%')
+    expect(formatChange(0.004)).toBe('0%')
+    expect(formatPercent(0.853)).toBe('85%')
   })
 })

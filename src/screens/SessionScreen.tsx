@@ -9,6 +9,7 @@ import { BackHeader, Button, EmptyState, Field, IconButton, TextArea } from '../
 import { BLOCKS, CORE_CATEGORIES, CORE_MUSCLE } from '../db/catalog.ts'
 import { addCoreExercise, addCoreSuggestion, moveToBlock, swapCoreSuggestion, useCoreLastDone } from '../db/core.ts'
 import { useExercises } from '../db/exercises.ts'
+import { bundleFromDetail, useBodyweightAt, usePreviousTemplateVolume } from '../db/history.ts'
 import {
   addExerciseToSession,
   discardSession,
@@ -23,7 +24,9 @@ import {
 import { useTemplateItems } from '../db/templates.ts'
 import type { Exercise, SessionBlock, SessionExercise } from '../db/types.ts'
 import { daysSince, formatDaysAgo, formatElapsed, formatTime } from '../domain/dates.ts'
+import { formatNumber, formatPercent } from '../domain/numbers.ts'
 import { formatSet } from '../domain/sets.ts'
+import { sessionVolume } from '../metrics/base.ts'
 
 export function SessionScreen() {
   const { sessionId } = useParams()
@@ -64,6 +67,8 @@ function SessionView({ detail }: { detail: SessionDetail }) {
   const [finishing, setFinishing] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const coreLastDone = useCoreLastDone(session)
+  const previousVolume = usePreviousTemplateVolume(session)
+  const bodyweightAt = useBodyweightAt()
 
   const exerciseById = useMemo(() => new Map((exercises ?? []).map((e) => [e.id, e])), [exercises])
   const plannedByExercise = useMemo(
@@ -84,6 +89,10 @@ function SessionView({ detail }: { detail: SessionDetail }) {
   const coreExercises = useMemo(() => (exercises ?? []).filter((e) => e.primaryMuscle === CORE_MUSCLE), [exercises])
   const hasCore = items.some(isCore)
   const finished = session.finishedAt !== null
+  const volume = useMemo(
+    () => sessionVolume(bundleFromDetail(detail, exerciseById), bodyweightAt?.(session.startedAt) ?? null),
+    [detail, exerciseById, bodyweightAt, session.startedAt],
+  )
 
   async function togglePicked(exerciseId: string) {
     if (picker === 'add' || picker === 'addCore') {
@@ -132,6 +141,19 @@ function SessionView({ detail }: { detail: SessionDetail }) {
     <>
       <BackHeader to="/" title={session.name} />
       <SessionClock startedAt={session.startedAt} finishedAt={session.finishedAt} totalSets={totalSets} />
+      {previousVolume ? (
+        <LiveProgress volume={volume} previous={previousVolume} />
+      ) : (
+        volume > 0 && <p className="-mt-2 mb-4 text-sm text-zinc-500">Volume {formatNumber(volume, 0)} kg</p>
+      )}
+      {finished && (
+        <Link
+          to={`/historico/${session.id}`}
+          className="mb-4 flex min-h-12 items-center justify-center rounded-xl bg-zinc-900 font-semibold text-emerald-400 active:bg-zinc-800"
+        >
+          Ver resumo e estatísticas →
+        </Link>
+      )}
 
       {items.length === 0 && <EmptyState>Nenhum exercício ainda. Adicione o primeiro.</EmptyState>}
 
@@ -257,7 +279,7 @@ function SessionView({ detail }: { detail: SessionDetail }) {
           onFinish={async (note) => {
             await finishSession(session.id, note)
             restTimer.clear(session.id)
-            navigate('/', { replace: true })
+            navigate(`/historico/${session.id}`, { replace: true })
           }}
         />
       )}
@@ -281,6 +303,26 @@ function SessionClock({
       {finishedAt ? 'Feito às' : 'Começou às'} {formatTime(startedAt)} · {formatElapsed(end - new Date(startedAt).getTime())} ·{' '}
       {totalSets} {totalSets === 1 ? 'série' : 'séries'}
     </p>
+  )
+}
+
+/** Volume de hoje ÷ volume da última sessão da mesma ficha. */
+function LiveProgress({ volume, previous }: { volume: number; previous: number }) {
+  const ratio = volume / previous
+  return (
+    <div className="-mt-2 mb-4">
+      <div className="flex items-baseline justify-between text-sm">
+        <span className="text-zinc-400">
+          Volume {formatNumber(volume, 0)} de {formatNumber(previous, 0)} kg
+        </span>
+        <span className={`font-semibold tabular-nums ${ratio >= 1 ? 'text-emerald-400' : 'text-zinc-300'}`}>
+          {formatPercent(ratio)} da última vez
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-800" aria-hidden>
+        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, ratio * 100)}%` }} />
+      </div>
+    </div>
   )
 }
 

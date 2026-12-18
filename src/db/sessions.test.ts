@@ -65,6 +65,15 @@ describe('sessões', () => {
 })
 
 describe('séries', () => {
+  it('guarda o descanso cronometrado antes da série', async () => {
+    const id = await startFreeSession('', 'gym')
+    const item = await addExerciseToSession(id, 'e1')
+    const first = await logSet(item, values(60, 12), false)
+    const second = await logSet(item, values(60, 12), false, 95)
+    expect((await db.sets.get(first))!.restSec).toBeNull()
+    expect((await db.sets.get(second))!.restSec).toBe(95)
+  })
+
   it('salva na hora, em ordem, e desfaz o pulado', async () => {
     const id = await startFreeSession('', 'gym')
     const item = await addExerciseToSession(id, 'e1')

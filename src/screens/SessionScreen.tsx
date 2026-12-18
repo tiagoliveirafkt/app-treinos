@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { restTimer } from '../app/restTimer.ts'
 import { useNow } from '../app/useNow.ts'
 import { BottomSheet, SheetAction } from '../components/BottomSheet.tsx'
 import { ExercisePicker } from '../components/ExercisePicker.tsx'
+import { SortableList } from '../components/SortableList.tsx'
 import { BackHeader, Button, EmptyState, Field, IconButton, TextArea } from '../components/ui.tsx'
 import { BLOCKS, CORE_CATEGORIES, CORE_MUSCLE } from '../db/catalog.ts'
 import { addCoreExercise, addCoreSuggestion, moveToBlock, swapCoreSuggestion, useCoreLastDone } from '../db/core.ts'
@@ -11,8 +13,8 @@ import {
   addExerciseToSession,
   discardSession,
   finishSession,
-  moveSessionExercise,
   removeSessionExercise,
+  reorderSessionExercise,
   replaceSessionExercise,
   updateSessionExercise,
   useSessionDetail,
@@ -98,6 +100,7 @@ function SessionView({ detail }: { detail: SessionDetail }) {
   async function discard() {
     if (!window.confirm('Descartar este treino? As séries registradas serão apagadas.')) return
     await discardSession(session.id)
+    restTimer.clear(session.id)
     navigate('/', { replace: true })
   }
 
@@ -144,15 +147,22 @@ function SessionView({ detail }: { detail: SessionDetail }) {
                 {group && <span className="font-normal normal-case tracking-normal text-zinc-500">· {group}, em sequência</span>}
               </h2>
             )}
-            <ol className={`space-y-2 ${group ? 'border-l-2 border-emerald-700/60 pl-2' : ''}`}>
-              {blockItems.map((item) => {
+            <SortableList
+              items={blockItems}
+              getKey={(item) => item.id}
+              onReorder={reorderSessionExercise}
+              className={`space-y-2 ${group ? 'border-l-2 border-emerald-700/60 pl-2' : ''}`}
+              renderItem={(item, { dragging }) => {
                 const exercise = exerciseById.get(item.exerciseId)
                 const status = statusOf(item)
                 const planned = plannedByExercise.get(item.exerciseId)
                 return (
-                  <li key={item.id} className="flex items-stretch overflow-hidden rounded-2xl bg-zinc-900">
+                  <div
+                    className={`flex items-stretch overflow-hidden rounded-2xl ${dragging ? 'bg-zinc-800 ring-2 ring-emerald-500/70' : 'bg-zinc-900'}`}
+                  >
                     <Link
                       to={`/treino/${session.id}/${item.id}`}
+                      draggable={false}
                       className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 active:bg-zinc-800"
                     >
                       <StatusIcon status={status} />
@@ -178,10 +188,10 @@ function SessionView({ detail }: { detail: SessionDetail }) {
                     <IconButton label="Opções do exercício" onClick={() => setMenuFor(item)} className="h-auto w-12 rounded-none text-xl">
                       ⋯
                     </IconButton>
-                  </li>
+                  </div>
                 )
-              })}
-            </ol>
+              }}
+            />
           </section>
         )
       })}
@@ -221,7 +231,6 @@ function SessionView({ detail }: { detail: SessionDetail }) {
         <ExerciseMenu
           item={menuFor}
           exercise={exerciseById.get(menuFor.exerciseId)}
-          blockItems={items.filter((i) => i.block === menuFor.block)}
           hasSets={(setsByItem.get(menuFor.id) ?? []).length > 0}
           onReplace={() => setPicker({ replace: menuFor })}
           onNoAlternative={() => setNotice('Não há outra sugestão de core para hoje.')}
@@ -247,6 +256,7 @@ function SessionView({ detail }: { detail: SessionDetail }) {
           onClose={() => setFinishing(false)}
           onFinish={async (note) => {
             await finishSession(session.id, note)
+            restTimer.clear(session.id)
             navigate('/', { replace: true })
           }}
         />
@@ -297,7 +307,6 @@ function StatusIcon({ status }: { status: Status }) {
 function ExerciseMenu({
   item,
   exercise,
-  blockItems,
   hasSets,
   onReplace,
   onNoAlternative,
@@ -305,26 +314,17 @@ function ExerciseMenu({
 }: {
   item: SessionExercise
   exercise: Exercise | undefined
-  blockItems: SessionExercise[]
   hasSets: boolean
   onReplace: () => void
   onNoAlternative: () => void
   onClose: () => void
 }) {
-  const index = blockItems.findIndex((i) => i.id === item.id)
-  const count = blockItems.length
   const run = (action: () => unknown) => async () => {
     await action()
     onClose()
   }
   return (
     <BottomSheet title={exercise?.name ?? 'Exercício'} onClose={onClose}>
-      <SheetAction disabled={index === 0} onClick={run(() => moveSessionExercise(item.id, -1))}>
-        ↑ Subir
-      </SheetAction>
-      <SheetAction disabled={index === count - 1} onClick={run(() => moveSessionExercise(item.id, 1))}>
-        ↓ Descer
-      </SheetAction>
       <SheetAction onClick={run(() => updateSessionExercise(item.id, { skipped: !item.skipped }))}>
         {item.skipped ? '↺ Desfazer pulo' : '⤼ Pular hoje'}
       </SheetAction>
@@ -354,6 +354,7 @@ function ExerciseMenu({
           Para trocar ou remover, exclua antes as séries registradas (ou use “Pular hoje”).
         </p>
       )}
+      <p className="px-3 pt-2 text-xs text-zinc-500">Para mudar a ordem, segure o exercício na lista e arraste.</p>
     </BottomSheet>
   )
 }

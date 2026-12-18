@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { pickLastRecord, type ExerciseRecord } from '../domain/lastRecord.ts'
+import { moveItem } from '../domain/reorder.ts'
 import type { SetValues } from '../domain/sets.ts'
 import { db } from './db.ts'
 import { isAlive, newRow, nowIso } from './rows.ts'
@@ -104,17 +105,23 @@ export async function removeSessionExercise(id: string): Promise<boolean> {
   })
 }
 
-export async function moveSessionExercise(id: string, direction: -1 | 1): Promise<void> {
+/** Leva o exercício para a posição `toIndex` dentro do próprio bloco (arrastar não atravessa blocos). */
+export async function reorderSessionExercise(id: string, toIndex: number): Promise<void> {
   await db.transaction('rw', db.sessionExercises, async () => {
     const item = await db.sessionExercises.get(id)
     if (!item) return
     const items = await sessionItems(item.sessionId)
-    const from = items.findIndex((i) => i.id === id)
-    const to = from + direction
-    // Só troca de lugar dentro do mesmo bloco.
-    if (from < 0 || to < 0 || to >= items.length || items[to].block !== item.block) return
-    ;[items[from], items[to]] = [items[to], items[from]]
-    await renumber(db.sessionExercises, items)
+    const block = items.filter((i) => i.block === item.block)
+    const reordered = moveItem(
+      block,
+      block.findIndex((i) => i.id === id),
+      toIndex,
+    )
+    let k = 0
+    await renumber(
+      db.sessionExercises,
+      items.map((i) => (i.block === item.block ? reordered[k++] : i)),
+    )
   })
 }
 
@@ -136,12 +143,20 @@ export async function updateSessionExercise(
 
 // ---------- Séries ----------
 
-/** Salva a série na hora, com o horário exato. Registrar uma série desfaz o "pulado". */
-export async function logSet(sessionExerciseId: string, values: SetValues, isWarmup: boolean): Promise<string> {
+/**
+ * Salva a série na hora, com o horário exato e o descanso cronometrado antes dela (se houve).
+ * Registrar uma série desfaz o "pulado".
+ */
+export async function logSet(
+  sessionExerciseId: string,
+  values: SetValues,
+  isWarmup: boolean,
+  restSec: number | null = null,
+): Promise<string> {
   return db.transaction('rw', [db.sets, db.sessionExercises], async () => {
     const now = nowIso()
     const existing = await setsOf(sessionExerciseId)
-    const row = newRow({ ...values, sessionExerciseId, order: existing.length, isWarmup, restSec: null, loggedAt: now }, now)
+    const row = newRow({ ...values, sessionExerciseId, order: existing.length, isWarmup, restSec, loggedAt: now }, now)
     await db.sets.add(row)
     const item = await db.sessionExercises.get(sessionExerciseId)
     if (item?.skipped) await db.sessionExercises.update(sessionExerciseId, { skipped: false, updatedAt: now })

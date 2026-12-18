@@ -64,18 +64,21 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 - **Grupo muscular:** músculos secundários contam 0,5 série.
 - **Core do dia** (`domain/coreSuggestion.ts`, regras da seção "Bloco de core" da spec): candidatos são exercícios com grupo principal `core` possíveis no local; saem os do treino anterior (qualquer ficha) e os que ferem `minDaysBetween`/`maxPerWeek`; no finalizador saem os que exigem algo de `coreAvoidDemands` da ficha. Habilidade (`isSkill`) vai para o início: até `maxSkill` vagas, desde que o finalizador fique com pelo menos 2, preferindo a que está no foco ou usa o que a ficha treina (L-sit no Peito). O finalizador começa pelo `coreFocus`, completa com outras categorias alternando, até `targetCount`, e forma um biset/triset (`supersetGroup` 1).
 - **As regras do core ficam em dados, nunca em código:** categoria, exigências e intervalos no exercício; foco e "evitar" na ficha; quantidades (`targetCount`, `maxSkill`) em `settings` (`coreRules`, editável no Perfil). Nada de nome de exercício no código da sugestão.
-- O core é sugerido ao iniciar qualquer treino (ficha ou livre), marcado `suggested`, e é editável: outra sugestão, trocar, remover, adicionar, mover de bloco. Sessão sem core mostra o cartão "Core do dia". Subir/descer não atravessa blocos; a lista da sessão é ordenada por bloco e depois `order`.
-- **Cronômetros** calculam o tempo pelo horário de início (não por contagem de ticks), para ficarem certos depois de a tela bloquear.
+- O core é sugerido ao iniciar qualquer treino (ficha ou livre), marcado `suggested`, e é editável: outra sugestão, trocar, remover, adicionar, mover de bloco. Sessão sem core mostra o cartão "Core do dia". A ordem muda arrastando (toque longo de ~0,4 s no exercício, `SortableList`), sem atravessar blocos; a lista da sessão é ordenada por bloco e depois `order`.
+- **Cronômetros** calculam o tempo pelo horário de início (não por contagem de ticks), para ficarem certos depois de a tela bloquear. A lógica pura está em `domain/timers.ts`.
+- **Descanso** é manual (botão na tela do exercício), um por vez, e aparece numa barra fixa acima das abas em qualquer tela. O alvo vem de `restTargetSec` do exercício e pode ser ajustado só para aquele descanso. O estado em andamento fica no `localStorage` (`app/restTimer.ts`): é estado de tela, não dado. A próxima série salva na sessão grava o tempo em `restSec` e encerra o descanso; um descanso encerrado há mais de 10 min não vale. Finalizar ou descartar o treino apaga o descanso.
+- **Aviso de alvo** (descanso e série por tempo): vibração + bipe pelo Web Audio (destravado no toque que inicia o cronômetro) + mudança de cor. Toca uma vez; se o app volta mais de 10 s depois do alvo, só marca, sem tocar. Com cronômetro correndo, a tela fica acesa (`useWakeLock`).
+- **Série por tempo:** "Cronometrar série" abre um cronômetro de tela cheia (contagem 3, 2, 1; meta = segundos do formulário); "Parar" preenche os segundos e o usuário salva.
 
 ## Estrutura do código
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `src/app/` | Rotas, layout com a barra de abas e hooks de app (`useGoBack`, `useNow`, `useAutosave`) |
+| `src/app/` | Rotas, layout com a barra de abas e hooks de app (`useGoBack`, `useNow`, `useAutosave`, `useWakeLock`), o descanso em andamento (`restTimer.ts`) e os avisos de som e vibração (`alerts.ts`) |
 | `src/screens/` | Uma tela por arquivo |
-| `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…), além de `BottomSheet`, `NumberStepper` e `ExercisePicker` |
+| `src/components/` | Componentes reutilizáveis; `ui.tsx` tem os básicos (Button, Field, Chip, Toggle, Segmented, BackHeader…), além de `BottomSheet`, `NumberStepper`, `ExercisePicker`, `SortableList` (arrastar com toque longo), `RestTimerBar` e `SetStopwatch` |
 | `src/db/` | Dexie (`db.ts`), migrações (`migrations.ts`), tipos (`types.ts`), catálogos de grupos/equipamentos/locais/categorias de core (`catalog.ts`), dados iniciais (`seed.ts`), preferências (`settings.ts`) e um módulo por assunto com escritas e hooks de leitura (`exercises.ts`, `templates.ts`, `sessions.ts`, `core.ts`) |
-| `src/domain/` | Regras puras sem banco nem React (rotação e próximo treino, séries e pré-preenchimento, último registro, sugestão de core, datas, filtros, números), cada uma com `.test.ts` ao lado |
+| `src/domain/` | Regras puras sem banco nem React (rotação e próximo treino, séries e pré-preenchimento, último registro, sugestão de core, cronômetros, reordenação, datas, filtros, números), cada uma com `.test.ts` ao lado |
 | `src/metrics/` | Indicadores (fase 5), funções puras testadas |
 
 ## Convenções
@@ -98,7 +101,8 @@ Sete entidades: `Exercise`, `WorkoutTemplate`, `TemplateExercise`, `Session`, `S
 
 ## Limitações conhecidas
 
-- iPhone (Safari) não vibra em PWA: o aviso de fim de descanso é visual e sonoro.
+- iPhone (Safari) não vibra em PWA: o aviso de fim de descanso é visual e sonoro (o bipe não toca com o iPhone no silencioso).
+- Com o app em segundo plano ou a tela desligada, o navegador congela os cronômetros: o aviso só toca se o app estiver aberto (por isso a tela fica acesa durante o cronômetro). O tempo continua certo ao voltar.
 - Navegadores podem apagar dados locais: pedir `navigator.storage.persist()` e manter a sync com o Supabase.
 - Supabase com Row Level Security desde o início, mesmo com um usuário só.
 
@@ -110,7 +114,7 @@ Implementar uma fase por vez e testar no celular ao fim de cada uma.
 2. **Dados locais** ✅ esquema Dexie das sete entidades, biblioteca de exercícios (criar, editar, filtrar), fichas e ordem da rotação.
 3. **Registro do treino** ✅ tela Hoje com próximo treino, sessão em andamento, exercício com séries pré-preenchidas, aquecimento, carga total, esforço, subir carga, notas, pular e trocar exercício, treino livre.
 3b. **Bloco de core** ✅ campos novos (esquema versão 2 com migração), exercícios de core com categoria e exigências, foco de core por ficha, core do dia sugerido e editável na sessão (habilidade no início, biset/triset no fim).
-4. **Cronômetros:** descanso manual com alvo e aviso, séries por tempo.
+4. **Cronômetros** ✅ descanso manual com alvo e aviso (barra fixa, `restSec` na série seguinte), séries por tempo com cronômetro de tela cheia, e reordenar exercícios da sessão arrastando.
 5. **Indicadores:** `metrics/` com testes; indicadores da hora do treino, resumo da sessão, tela Evolução, detalhe do exercício, calendário.
 6. **Perfil e corpo:** medições, IMC, força relativa, exportar dados em JSON.
 7. **Nuvem:** Supabase com auth e RLS, sincronização em segundo plano, indicador de status.

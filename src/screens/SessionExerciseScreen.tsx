@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { unlockAudio } from '../app/alerts.ts'
+import { restTimer, useRestTimer } from '../app/restTimer.ts'
 import { useAutosave } from '../app/useAutosave.ts'
 import { BottomSheet } from '../components/BottomSheet.tsx'
 import { NumberStepper } from '../components/NumberStepper.tsx'
+import { SetStopwatch } from '../components/SetStopwatch.tsx'
 import { BackHeader, Button, Chip, EmptyState, Field, TextArea, TextInput, Toggle } from '../components/ui.tsx'
 import { useExercise, useExercises } from '../db/exercises.ts'
 import { deleteSet, logSet, updateSessionExercise, updateSet, useLastRecord, useSessionDetail, type SessionDetail } from '../db/sessions.ts'
@@ -11,6 +14,7 @@ import type { Effort, Exercise, SessionExercise, SetEntry } from '../db/types.ts
 import { daysSince, formatDaysAgo, formatTime } from '../domain/dates.ts'
 import type { ExerciseRecord } from '../domain/lastRecord.ts'
 import { formatDecimal, parseDecimal } from '../domain/numbers.ts'
+import { formatClock } from '../domain/timers.ts'
 import {
   EFFORTS,
   canEnterPlates,
@@ -52,6 +56,9 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
   const exercises = useExercises()
   const [editing, setEditing] = useState<SetEntry | null>(null)
   const [savedCount, setSavedCount] = useState(0)
+  const rest = useRestTimer()
+  const restRunning = rest?.sessionId === session.id && rest.endedAt === null
+  const finished = session.finishedAt !== null
 
   const planned = templateItems?.find((t) => t.exerciseId === exercise.id)?.plannedSets
   const workCount = sets.filter((s) => !s.isWarmup).length
@@ -69,7 +76,7 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
   }, [savedCount])
 
   async function save(values: SetValues, isWarmup: boolean) {
-    await logSet(item.id, values, isWarmup)
+    await logSet(item.id, values, isWarmup, restTimer.takeForSet(session.id))
     navigator.vibrate?.(30)
     setSavedCount(sets.length + 1)
   }
@@ -117,6 +124,11 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
                     <span className={`flex-1 text-lg font-semibold tabular-nums ${s.isWarmup ? 'text-zinc-400' : ''}`}>
                       {formatSet(s, exercise)}
                     </span>
+                    {s.restSec !== null && (
+                      <span className="text-xs tabular-nums text-zinc-500" title="Descanso antes da série">
+                        ⏱ {formatClock(s.restSec)}
+                      </span>
+                    )}
                     <span className="text-xs text-zinc-500">{formatTime(s.loggedAt)}</span>
                   </button>
                 </li>
@@ -133,12 +145,27 @@ function ExerciseLogger({ detail, item, exercise }: { detail: SessionDetail; ite
               initial={toInput(prefill, exercise)}
               submitLabel="Salvar série"
               onSubmit={save}
+              withStopwatch
             />
           )}
           {savedCount > 0 && (
             <p role="status" className="mt-3 text-center text-sm font-medium text-emerald-400">
               ✓ Série salva
             </p>
+          )}
+          {!finished && (
+            <Button
+              className="mt-3 w-full"
+              onClick={() => {
+                unlockAudio()
+                restTimer.start(session.id, item.id, exercise.restTargetSec)
+              }}
+            >
+              {restRunning ? '↺ Reiniciar descanso' : '⏱ Iniciar descanso'}
+              {exercise.restTargetSec !== null && (
+                <span className="font-normal text-zinc-400"> · alvo {formatClock(exercise.restTargetSec)}</span>
+              )}
+            </Button>
           )}
         </section>
 
@@ -223,16 +250,20 @@ function SetForm({
   initialWarmup = false,
   submitLabel,
   onSubmit,
+  withStopwatch = false,
 }: {
   exercise: Exercise
   initial: SetInput
   initialWarmup?: boolean
   submitLabel: string
   onSubmit: (values: SetValues, isWarmup: boolean) => Promise<void>
+  /** Série por tempo: botão que abre o cronômetro e preenche os segundos. */
+  withStopwatch?: boolean
 }) {
   const [input, setInput] = useState(initial)
   const [warmup, setWarmup] = useState(initialWarmup)
   const [saving, setSaving] = useState(false)
+  const [timing, setTiming] = useState(false)
   const set = (patch: Partial<SetInput>) => setInput((i) => ({ ...i, ...patch }))
 
   const values = fromInput(input, exercise)
@@ -284,7 +315,31 @@ function SetForm({
         <NumberStepper label="Repetições" value={input.reps} onChange={(reps) => set({ reps })} step={1} min={1} />
       )}
       {showsDuration(exercise) && (
-        <NumberStepper label="Tempo (segundos)" value={input.duration} onChange={(duration) => set({ duration })} step={5} min={5} />
+        <div className="space-y-2">
+          <NumberStepper label="Tempo (segundos)" value={input.duration} onChange={(duration) => set({ duration })} step={5} min={5} />
+          {withStopwatch && (
+            <Button
+              className="w-full"
+              onClick={() => {
+                unlockAudio()
+                setTiming(true)
+              }}
+            >
+              ⏱ Cronometrar série
+            </Button>
+          )}
+        </div>
+      )}
+      {timing && (
+        <SetStopwatch
+          title={exercise.name}
+          targetSec={parseDecimal(input.duration)}
+          onCancel={() => setTiming(false)}
+          onStop={(seconds) => {
+            set({ duration: String(seconds) })
+            setTiming(false)
+          }}
+        />
       )}
 
       <div className="flex flex-wrap gap-2">

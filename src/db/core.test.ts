@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { addCoreExercise, addCoreSuggestion, moveToBlock, swapCoreSuggestion } from './core.ts'
 import { db } from './db.ts'
-import { addExerciseToSession, finishSession, logSet, moveSessionExercise, startFreeSession, startSessionFromTemplate } from './sessions.ts'
+import { addExerciseToSession, finishSession, logSet, reorderSessionExercise, startFreeSession, startSessionFromTemplate } from './sessions.ts'
 import { setSetting, SETTINGS } from './settings.ts'
 import { addExerciseToTemplate } from './templates.ts'
 
@@ -86,12 +86,23 @@ describe('core do dia na sessão', () => {
     expect(await db.sessionExercises.get(added)).toMatchObject({ block: 'main', supersetGroup: null })
   })
 
-  it('subir e descer não atravessam blocos', async () => {
+  it('arrastar reordena só dentro do bloco', async () => {
     const id = await startFreeSession('', 'gym')
-    const main = await addExerciseToSession(id, (await exercise('Supino reto com barra')).id)
-    await moveSessionExercise(main, 1) // o vizinho de baixo é do core final: não troca
-    const list = await items(id)
-    expect(list.findIndex((i) => i.id === main)).toBe(list.filter((i) => i.block === 'skill').length)
+    const supino = await addExerciseToSession(id, (await exercise('Supino reto com barra')).id)
+    const remada = await addExerciseToSession(id, (await exercise('Remada curvada com barra')).id)
+    const before = await items(id)
+    const finisher = before.filter((i) => i.block === 'core_finisher').map((i) => i.id)
+
+    await reorderSessionExercise(supino, 9) // passa do fim do bloco: vai para o fim do treino, não para o core
+    let list = await items(id)
+    expect(list.filter((i) => i.block === 'main').map((i) => i.id)).toEqual([remada, supino])
+    expect(list.filter((i) => i.block === 'core_finisher').map((i) => i.id)).toEqual(finisher)
+    expect(list.map((i) => i.order)).toEqual(list.map((_, i) => i))
+
+    await reorderSessionExercise(finisher[1], 0)
+    list = await items(id)
+    expect(list.filter((i) => i.block === 'core_finisher').map((i) => i.id)).toEqual([finisher[1], finisher[0], ...finisher.slice(2)])
+    expect(list.filter((i) => i.block === 'main').map((i) => i.id)).toEqual([remada, supino])
   })
 })
 

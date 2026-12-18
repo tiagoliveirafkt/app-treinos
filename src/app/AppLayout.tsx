@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router'
 import { TabBar } from '../components/TabBar.tsx'
 import { PwaPrompt } from '../components/PwaPrompt.tsx'
+import { RestTimerBar } from '../components/RestTimerBar.tsx'
 
 export function AppLayout() {
   return (
@@ -9,6 +10,7 @@ export function AppLayout() {
         <Outlet />
       </main>
       <PwaPrompt />
+      <RestTimerBar />
       <TabBar />
     </div>
   )
